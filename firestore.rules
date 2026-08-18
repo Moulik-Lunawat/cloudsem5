@@ -1,0 +1,10 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Phase 1 has no application collections or authorization model yet.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

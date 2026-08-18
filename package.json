@@ -1,0 +1,16 @@
+{
+  "name": "cloud-based-smart-college-lost-found",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Firebase local development foundation for the Cloud-Based Smart College Lost & Found Management System.",
+  "scripts": {
+    "build": "npm --prefix functions run build",
+    "test": "npm --prefix functions test",
+    "emulators": "npx firebase emulators:start",
+    "emulators:check": "npx firebase emulators:exec --only auth,firestore,storage,functions \"npm --prefix functions run test:emulator\"",
+    "firebase:config": "npx firebase use"
+  },
+  "devDependencies": {
+    "firebase-tools": "^15.27.0"
+  }
+}
