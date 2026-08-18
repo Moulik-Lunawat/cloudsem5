@@ -5,6 +5,7 @@
   "description": "Firebase local development foundation for the Cloud-Based Smart College Lost & Found Management System.",
   "scripts": {
     "build": "npm --prefix functions run build",
+    "typecheck": "npm --prefix functions run build && node ./node_modules/typescript/bin/tsc --project client/tsconfig.json",
     "test": "npm --prefix functions test",
     "emulators": "npx firebase emulators:start",
     "emulators:check": "npx firebase emulators:exec --only auth,firestore,storage,functions \"npm --prefix functions run test:emulator\"",
@@ -12,5 +13,10 @@
   },
   "devDependencies": {
     "firebase-tools": "^15.27.0"
+  },
+  "dependencies": {
+    "@firebase/rules-unit-testing": "^5.0.1",
+    "firebase": "^12.17.1",
+    "typescript": "^7.0.2"
   }
 }
