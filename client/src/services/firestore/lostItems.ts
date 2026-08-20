@@ -19,6 +19,13 @@ import type {
   LostItemStatus,
   UpdateLostItemInput,
 } from "../../types/lostItem.js";
+import { ServiceError, withDataLayerError } from "../serviceError.js";
+import {
+  validateCreateLostItem,
+  validateLostItemId,
+  validateLostItemStatus,
+  validateUpdateLostItem,
+} from "./itemValidation.js";
 
 const COLLECTION_NAME = "lostItems";
 
@@ -29,8 +36,9 @@ export async function createLostItem(
 ): Promise<string> {
   const user = auth.currentUser;
   if (!user) {
-    throw new Error("User is not authenticated.");
+    throw new ServiceError("unauthorized", "Authentication is required.");
   }
+  validateCreateLostItem(input);
 
   const newRef = doc(collection(db, COLLECTION_NAME));
   const timestamp = serverTimestamp();
@@ -44,7 +52,7 @@ export async function createLostItem(
     updatedAt: timestamp,
   };
 
-  await setDoc(newRef, itemData);
+  await withDataLayerError(setDoc(newRef, itemData));
   return newRef.id;
 }
 
@@ -52,8 +60,9 @@ export async function getLostItem(
   db: Firestore,
   itemId: string,
 ): Promise<LostItem | null> {
+  validateLostItemId(itemId);
   const docRef = doc(db, COLLECTION_NAME, itemId);
-  const snap = await getDoc(docRef);
+  const snap = await withDataLayerError(getDoc(docRef));
 
   if (!snap.exists()) {
     return null;
@@ -67,6 +76,8 @@ export async function updateLostItem(
   itemId: string,
   input: UpdateLostItemInput,
 ): Promise<void> {
+  validateLostItemId(itemId);
+  validateUpdateLostItem(input);
   const docRef = doc(db, COLLECTION_NAME, itemId);
 
   // Omit immutable fields even if supplied in input
@@ -75,10 +86,10 @@ export async function updateLostItem(
     unknown
   >;
 
-  await updateDoc(docRef, {
+  await withDataLayerError(updateDoc(docRef, {
     ...allowedUpdates,
     updatedAt: serverTimestamp(),
-  });
+  }));
 }
 
 export async function getMyLostItems(
@@ -88,8 +99,9 @@ export async function getMyLostItems(
 ): Promise<LostItem[]> {
   const user = auth.currentUser;
   if (!user) {
-    throw new Error("User is not authenticated.");
+    throw new ServiceError("unauthorized", "Authentication is required.");
   }
+  if (statusFilter !== undefined) validateLostItemStatus(statusFilter);
 
   const colRef = collection(db, COLLECTION_NAME);
   const constraints: QueryConstraint[] = [where("ownerId", "==", user.uid)];
@@ -101,7 +113,7 @@ export async function getMyLostItems(
   constraints.push(orderBy("createdAt", "desc"));
 
   const q = query(colRef, ...constraints);
-  const snap = await getDocs(q);
+  const snap = await withDataLayerError(getDocs(q));
 
   return snap.docs.map((docSnap) => docSnap.data() as LostItem);
 }

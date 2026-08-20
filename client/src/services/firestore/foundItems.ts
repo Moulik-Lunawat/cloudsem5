@@ -19,6 +19,13 @@ import type {
   FoundItemStatus,
   UpdateFoundItemInput,
 } from "../../types/foundItem.js";
+import { ServiceError, withDataLayerError } from "../serviceError.js";
+import {
+  validateCreateFoundItem,
+  validateFoundItemId,
+  validateFoundItemStatus,
+  validateUpdateFoundItem,
+} from "./itemValidation.js";
 
 const COLLECTION_NAME = "foundItems";
 
@@ -29,8 +36,9 @@ export async function createFoundItem(
 ): Promise<string> {
   const user = auth.currentUser;
   if (!user) {
-    throw new Error("User is not authenticated.");
+    throw new ServiceError("unauthorized", "Authentication is required.");
   }
+  validateCreateFoundItem(input);
 
   const newRef = doc(collection(db, COLLECTION_NAME));
   const timestamp = serverTimestamp();
@@ -44,7 +52,7 @@ export async function createFoundItem(
     updatedAt: timestamp,
   };
 
-  await setDoc(newRef, itemData);
+  await withDataLayerError(setDoc(newRef, itemData));
   return newRef.id;
 }
 
@@ -52,8 +60,9 @@ export async function getFoundItem(
   db: Firestore,
   itemId: string,
 ): Promise<FoundItem | null> {
+  validateFoundItemId(itemId);
   const docRef = doc(db, COLLECTION_NAME, itemId);
-  const snap = await getDoc(docRef);
+  const snap = await withDataLayerError(getDoc(docRef));
 
   if (!snap.exists()) {
     return null;
@@ -67,6 +76,8 @@ export async function updateFoundItem(
   itemId: string,
   input: UpdateFoundItemInput,
 ): Promise<void> {
+  validateFoundItemId(itemId);
+  validateUpdateFoundItem(input);
   const docRef = doc(db, COLLECTION_NAME, itemId);
 
   // Omit immutable fields even if supplied in input
@@ -75,10 +86,10 @@ export async function updateFoundItem(
     unknown
   >;
 
-  await updateDoc(docRef, {
+  await withDataLayerError(updateDoc(docRef, {
     ...allowedUpdates,
     updatedAt: serverTimestamp(),
-  });
+  }));
 }
 
 export async function getMyFoundItems(
@@ -88,8 +99,9 @@ export async function getMyFoundItems(
 ): Promise<FoundItem[]> {
   const user = auth.currentUser;
   if (!user) {
-    throw new Error("User is not authenticated.");
+    throw new ServiceError("unauthorized", "Authentication is required.");
   }
+  if (statusFilter !== undefined) validateFoundItemStatus(statusFilter);
 
   const colRef = collection(db, COLLECTION_NAME);
   const constraints: QueryConstraint[] = [where("finderId", "==", user.uid)];
@@ -101,7 +113,7 @@ export async function getMyFoundItems(
   constraints.push(orderBy("createdAt", "desc"));
 
   const q = query(colRef, ...constraints);
-  const snap = await getDocs(q);
+  const snap = await withDataLayerError(getDocs(q));
 
   return snap.docs.map((docSnap) => docSnap.data() as FoundItem);
 }
