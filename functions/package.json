@@ -8,7 +8,7 @@
   "scripts": {
     "build": "tsc --project tsconfig.json",
     "test": "npm run build && node --test test/health-check.test.mjs",
-    "test:emulator": "npm run build && node test/health-check.emulator.mjs && node test/auth-emulator.integration.mjs"
+    "test:emulator": "npm run build && node test/health-check.emulator.mjs && node test/auth-emulator.integration.mjs && node test/phase3-firestore.emulator.mjs"
   },
   "dependencies": {
     "firebase-admin": "^14.2.0",

@@ -1,0 +1,1245 @@
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import { randomUUID } from "node:crypto";
+import {
+  assertFails,
+  assertSucceeds,
+  initializeTestEnvironment,
+} from "@firebase/rules-unit-testing";
+import {
+  doc,
+  getDoc,
+  setDoc,
+  updateDoc,
+  deleteDoc,
+  serverTimestamp,
+} from "firebase/firestore";
+
+const projectId = process.env.GCLOUD_PROJECT;
+if (!projectId || !process.env.FIRESTORE_EMULATOR_HOST) {
+  throw new Error("Run this test through Firebase Emulator Suite.");
+}
+
+const suffix = randomUUID();
+
+const environment = await initializeTestEnvironment({
+  projectId,
+  firestore: {
+    host: "127.0.0.1",
+    port: Number(process.env.FIRESTORE_EMULATOR_HOST.split(":")[1]),
+    rules: await readFile(new URL("../../firestore.rules", import.meta.url), "utf8"),
+  },
+});
+
+let totalTests = 0;
+let passedTests = 0;
+let failedTests = 0;
+
+async function runTestCase(name, fn) {
+  totalTests++;
+  try {
+    await fn();
+    passedTests++;
+    console.log(`  ✓ ${name}`);
+  } catch (error) {
+    failedTests++;
+    console.error(`  ✕ ${name}: ${error.message}`);
+  }
+}
+
+try {
+  const studentAUid = `studentA-${suffix}`;
+  const studentBUid = `studentB-${suffix}`;
+  const studentCUid = `studentC-${suffix}`;
+  const adminUid = `admin-${suffix}`;
+
+  const unauthenticated = environment.unauthenticatedContext().firestore();
+  const studentA = environment.authenticatedContext(studentAUid).firestore();
+  const studentB = environment.authenticatedContext(studentBUid).firestore();
+  const studentC = environment.authenticatedContext(studentCUid).firestore();
+  const admin = environment.authenticatedContext(adminUid, { admin: true }).firestore();
+
+  // ==========================================
+  // 1. LOST ITEMS TESTS
+  // ==========================================
+  const lostItemId = `lost-${suffix}`;
+  const lostItemRef = doc(studentA, `lostItems/${lostItemId}`);
+
+  await runTestCase("LostItem: Unauthenticated creation denied", async () => {
+    await assertFails(
+      setDoc(doc(unauthenticated, `lostItems/${lostItemId}`), {
+        id: lostItemId,
+        ownerId: studentAUid,
+        itemName: "Keys",
+        category: "Personal",
+        description: "Keychain",
+        color: "Blue",
+        brand: "Yeti",
+        dateLost: "2026-08-18",
+        locationLost: "Library",
+        imageUrl: null,
+        keywords: ["keys", "blue"],
+        status: "active",
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      }),
+    );
+  });
+
+  await runTestCase("LostItem: Student A creates valid lost item with serverTimestamp", async () => {
+    await assertSucceeds(
+      setDoc(lostItemRef, {
+        id: lostItemId,
+        ownerId: studentAUid,
+        itemName: "Keys",
+        category: "Personal",
+        description: "Keychain",
+        color: "Blue",
+        brand: "Yeti",
+        dateLost: "2026-08-18",
+        locationLost: "Library",
+        imageUrl: null,
+        keywords: ["keys", "blue"],
+        status: "active",
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      }),
+    );
+  });
+
+  await runTestCase("LostItem: One string keyword accepted", async () => {
+    await assertSucceeds(
+      setDoc(doc(studentA, `lostItems/one-keyword-${suffix}`), {
+        id: `one-keyword-${suffix}`,
+        ownerId: studentAUid,
+        itemName: "Keys",
+        category: "Personal",
+        description: "Keychain",
+        color: "Blue",
+        brand: "Yeti",
+        dateLost: "2026-08-18",
+        locationLost: "Library",
+        imageUrl: null,
+        keywords: ["keys"],
+        status: "active",
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      }),
+    );
+  });
+
+  await runTestCase("LostItem: Four string keywords accepted", async () => {
+    await assertSucceeds(
+      setDoc(doc(studentA, `lostItems/four-keywords-${suffix}`), {
+        id: `four-keywords-${suffix}`,
+        ownerId: studentAUid,
+        itemName: "Keys",
+        category: "Personal",
+        description: "Keychain",
+        color: "Blue",
+        brand: "Yeti",
+        dateLost: "2026-08-18",
+        locationLost: "Library",
+        imageUrl: null,
+        keywords: ["keys", "blue", "metal", "ring"],
+        status: "active",
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      }),
+    );
+  });
+
+  await runTestCase("LostItem: Five string keywords accepted", async () => {
+    await assertSucceeds(
+      setDoc(doc(studentA, `lostItems/five-keywords-${suffix}`), {
+        id: `five-keywords-${suffix}`,
+        ownerId: studentAUid,
+        itemName: "Keys",
+        category: "Personal",
+        description: "Keychain",
+        color: "Blue",
+        brand: "Yeti",
+        dateLost: "2026-08-18",
+        locationLost: "Library",
+        imageUrl: null,
+        keywords: ["keys", "blue", "metal", "ring", "small"],
+        status: "active",
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      }),
+    );
+  });
+
+  await runTestCase("LostItem: Non-string keyword after index three denied", async () => {
+    await assertFails(
+      setDoc(doc(studentA, `lostItems/late-bad-keyword-${suffix}`), {
+        id: `late-bad-keyword-${suffix}`,
+        ownerId: studentAUid,
+        itemName: "Keys",
+        category: "Personal",
+        description: "Keychain",
+        color: "Blue",
+        brand: "Yeti",
+        dateLost: "2026-08-18",
+        locationLost: "Library",
+        keywords: ["keys", "blue", "metal", "ring", 123],
+        status: "active",
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      }),
+    );
+  });
+
+  await runTestCase("LostItem: Non-list keywords denied", async () => {
+    await assertFails(
+      setDoc(doc(studentA, `lostItems/string-keywords-${suffix}`), {
+        id: `string-keywords-${suffix}`,
+        ownerId: studentAUid,
+        itemName: "Keys",
+        category: "Personal",
+        description: "Keychain",
+        color: "Blue",
+        brand: "Yeti",
+        dateLost: "2026-08-18",
+        locationLost: "Library",
+        keywords: "keys",
+        status: "active",
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      }),
+    );
+  });
+
+  await runTestCase("LostItem: Creation with fake client timestamp denied", async () => {
+    await assertFails(
+      setDoc(doc(studentA, `lostItems/fake-time-${suffix}`), {
+        id: `fake-time-${suffix}`,
+        ownerId: studentAUid,
+        itemName: "Keys",
+        category: "Personal",
+        description: "Keychain",
+        color: "Blue",
+        brand: "Yeti",
+        dateLost: "2026-08-18",
+        locationLost: "Library",
+        imageUrl: null,
+        keywords: ["keys"],
+        status: "active",
+        createdAt: new Date("2020-01-01T00:00:00Z"),
+        updatedAt: serverTimestamp(),
+      }),
+    );
+  });
+
+  await runTestCase("LostItem: Creation with non-string keyword element denied", async () => {
+    await assertFails(
+      setDoc(doc(studentA, `lostItems/bad-keyword-${suffix}`), {
+        id: `bad-keyword-${suffix}`,
+        ownerId: studentAUid,
+        itemName: "Keys",
+        category: "Personal",
+        description: "Keychain",
+        color: "Blue",
+        brand: "Yeti",
+        dateLost: "2026-08-18",
+        locationLost: "Library",
+        imageUrl: null,
+        keywords: ["wallet", 123], // number inside list
+        status: "active",
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      }),
+    );
+  });
+
+  await runTestCase("LostItem: Arbitrary field injection denied on create", async () => {
+    await assertFails(
+      setDoc(doc(studentA, `lostItems/injection-${suffix}`), {
+        id: `injection-${suffix}`,
+        ownerId: studentAUid,
+        itemName: "Keys",
+        category: "Personal",
+        description: "Keychain",
+        color: "Blue",
+        brand: "Yeti",
+        dateLost: "2026-08-18",
+        locationLost: "Library",
+        imageUrl: null,
+        keywords: ["keys"],
+        status: "active",
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+        hackedField: "injection",
+      }),
+    );
+  });
+
+  await runTestCase("LostItem: Creation with invalid status denied", async () => {
+    await assertFails(
+      setDoc(doc(studentA, `lostItems/invalid-status-${suffix}`), {
+        id: `invalid-status-${suffix}`,
+        ownerId: studentAUid,
+        itemName: "Keys",
+        category: "Personal",
+        description: "Keychain",
+        color: "Blue",
+        brand: "Yeti",
+        dateLost: "2026-08-18",
+        locationLost: "Library",
+        imageUrl: null,
+        keywords: ["keys"],
+        status: "matched",
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      }),
+    );
+  });
+
+  await runTestCase("LostItem: Creation with malformed fields denied", async () => {
+    await assertFails(
+      setDoc(doc(studentA, `lostItems/malformed-${suffix}`), {
+        id: `malformed-${suffix}`,
+        ownerId: studentAUid,
+        itemName: "",
+        category: "Personal",
+        description: "Keychain",
+        color: "Blue",
+        brand: "Yeti",
+        dateLost: "2026-08-18",
+        locationLost: "Library",
+        imageUrl: null,
+        keywords: "not-a-list",
+        status: "active",
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      }),
+    );
+  });
+
+  await runTestCase("LostItem: Creation with ownerId mismatch denied", async () => {
+    await assertFails(
+      setDoc(doc(studentA, `lostItems/invalid-owner-${suffix}`), {
+        id: `invalid-owner-${suffix}`,
+        ownerId: studentBUid,
+        itemName: "Keys",
+        category: "Personal",
+        description: "Keychain",
+        color: "Blue",
+        brand: "Yeti",
+        dateLost: "2026-08-18",
+        locationLost: "Library",
+        imageUrl: null,
+        keywords: ["keys"],
+        status: "active",
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      }),
+    );
+  });
+
+  await runTestCase("LostItem: Authenticated students can read lost item", async () => {
+    await assertSucceeds(getDoc(doc(studentA, `lostItems/${lostItemId}`)));
+    await assertSucceeds(getDoc(doc(studentB, `lostItems/${lostItemId}`)));
+  });
+
+  await runTestCase("LostItem: Owner updates allowed fields with serverTimestamp", async () => {
+    await assertSucceeds(
+      updateDoc(lostItemRef, {
+        itemName: "Updated Keys",
+        updatedAt: serverTimestamp(),
+      }),
+    );
+  });
+
+  await runTestCase("LostItem: Owner updating status denied", async () => {
+    await assertFails(
+      updateDoc(lostItemRef, {
+        status: "claimed",
+        updatedAt: serverTimestamp(),
+      }),
+    );
+  });
+
+  await runTestCase("LostItem: Arbitrary field injection denied on update", async () => {
+    await assertFails(
+      updateDoc(lostItemRef, {
+        hackedField: "injection",
+        updatedAt: serverTimestamp(),
+      }),
+    );
+  });
+
+  await runTestCase("LostItem: Non-owner update denied", async () => {
+    await assertFails(
+      updateDoc(doc(studentB, `lostItems/${lostItemId}`), {
+        itemName: "Hacked Keys",
+        updatedAt: serverTimestamp(),
+      }),
+    );
+  });
+
+  await runTestCase("LostItem: Physical delete denied for student and admin", async () => {
+    await assertFails(deleteDoc(lostItemRef));
+    await assertFails(deleteDoc(doc(admin, `lostItems/${lostItemId}`)));
+  });
+
+  // ==========================================
+  // 2. FOUND ITEMS TESTS
+  // ==========================================
+  const foundItemId = `found-${suffix}`;
+  const foundItemRef = doc(studentB, `foundItems/${foundItemId}`);
+
+  await runTestCase("FoundItem: Student B creates valid found item with serverTimestamp", async () => {
+    await assertSucceeds(
+      setDoc(foundItemRef, {
+        id: foundItemId,
+        finderId: studentBUid,
+        itemName: "Water Bottle",
+        category: "Accessories",
+        description: "Metal bottle",
+        color: "Silver",
+        brand: "Hydro",
+        dateFound: "2026-08-18",
+        locationFound: "Cafeteria",
+        imageUrl: null,
+        keywords: ["bottle", "silver"],
+        status: "active",
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      }),
+    );
+  });
+
+  await runTestCase("FoundItem: Creation with non-string keyword element denied", async () => {
+    await assertFails(
+      setDoc(doc(studentB, `foundItems/bad-found-kw-${suffix}`), {
+        id: `bad-found-kw-${suffix}`,
+        finderId: studentBUid,
+        itemName: "Bottle",
+        category: "Accessories",
+        description: "Metal",
+        color: "Silver",
+        brand: "Hydro",
+        dateFound: "2026-08-18",
+        locationFound: "Cafeteria",
+        imageUrl: null,
+        keywords: ["bottle", 999],
+        status: "active",
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      }),
+    );
+  });
+
+  await runTestCase("FoundItem: Five string keywords accepted", async () => {
+    await assertSucceeds(
+      setDoc(doc(studentB, `foundItems/five-keywords-${suffix}`), {
+        id: `five-keywords-${suffix}`,
+        finderId: studentBUid,
+        itemName: "Bottle",
+        category: "Accessories",
+        description: "Metal",
+        color: "Silver",
+        brand: "Hydro",
+        dateFound: "2026-08-18",
+        locationFound: "Cafeteria",
+        imageUrl: null,
+        keywords: ["bottle", "silver", "metal", "water", "large"],
+        status: "active",
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      }),
+    );
+  });
+
+  await runTestCase("FoundItem: Non-string keyword after index three denied", async () => {
+    await assertFails(
+      setDoc(doc(studentB, `foundItems/late-bad-keyword-${suffix}`), {
+        id: `late-bad-keyword-${suffix}`,
+        finderId: studentBUid,
+        itemName: "Bottle",
+        category: "Accessories",
+        description: "Metal",
+        color: "Silver",
+        brand: "Hydro",
+        dateFound: "2026-08-18",
+        locationFound: "Cafeteria",
+        imageUrl: null,
+        keywords: ["bottle", "silver", "metal", "water", 999],
+        status: "active",
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      }),
+    );
+  });
+
+  await runTestCase("FoundItem: Arbitrary field injection denied on create", async () => {
+    await assertFails(
+      setDoc(doc(studentB, `foundItems/injection-${suffix}`), {
+        id: `injection-${suffix}`,
+        finderId: studentBUid,
+        itemName: "Bottle",
+        category: "Accessories",
+        description: "Metal",
+        color: "Silver",
+        brand: "Hydro",
+        dateFound: "2026-08-18",
+        locationFound: "Cafeteria",
+        imageUrl: null,
+        keywords: ["bottle"],
+        status: "active",
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+        extraUnapprovedField: "bad",
+      }),
+    );
+  });
+
+  await runTestCase("FoundItem: Creation with invalid status denied", async () => {
+    await assertFails(
+      setDoc(doc(studentB, `foundItems/invalid-status-${suffix}`), {
+        id: `invalid-status-${suffix}`,
+        finderId: studentBUid,
+        itemName: "Bottle",
+        category: "Accessories",
+        description: "Metal",
+        color: "Silver",
+        brand: "Hydro",
+        dateFound: "2026-08-18",
+        locationFound: "Cafeteria",
+        imageUrl: null,
+        keywords: ["bottle"],
+        status: "returned",
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      }),
+    );
+  });
+
+  await runTestCase("FoundItem: Finder updates allowed fields with serverTimestamp", async () => {
+    await assertSucceeds(
+      updateDoc(foundItemRef, {
+        description: "Updated bottle description",
+        updatedAt: serverTimestamp(),
+      }),
+    );
+  });
+
+  await runTestCase("FoundItem: Finder updating status denied", async () => {
+    await assertFails(
+      updateDoc(foundItemRef, {
+        status: "archived",
+        updatedAt: serverTimestamp(),
+      }),
+    );
+  });
+
+  await runTestCase("FoundItem: Non-finder update denied", async () => {
+    await assertFails(
+      updateDoc(doc(studentA, `foundItems/${foundItemId}`), {
+        description: "Hacked bottle",
+        updatedAt: serverTimestamp(),
+      }),
+    );
+  });
+
+  await runTestCase("FoundItem: Physical delete denied", async () => {
+    await assertFails(deleteDoc(foundItemRef));
+    await assertFails(deleteDoc(doc(admin, `foundItems/${foundItemId}`)));
+  });
+
+  // ==========================================
+  // 3. MATCHES TESTS & VALIDATIONS
+  // ==========================================
+  const matchId = `match-${suffix}`;
+  const matchRef = doc(admin, `matches/${matchId}`);
+
+  await runTestCase("Match: Admin creates valid match document with serverTimestamp", async () => {
+    await assertSucceeds(
+      setDoc(matchRef, {
+        id: matchId,
+        lostItemId: lostItemId,
+        foundItemId: foundItemId,
+        score: 85,
+        matchingFactors: { category: 30, keywords: 35, location: 20 },
+        status: "pending",
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      }),
+    );
+  });
+
+  await runTestCase("Match: Invalid score type denied", async () => {
+    await assertFails(
+      setDoc(doc(admin, `matches/invalid-score-${suffix}`), {
+        id: `invalid-score-${suffix}`,
+        lostItemId: lostItemId,
+        foundItemId: foundItemId,
+        score: "85",
+        matchingFactors: { category: 30, keywords: 35, location: 20 },
+        status: "pending",
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      }),
+    );
+  });
+
+  await runTestCase("Match: Invalid matchingFactors type denied", async () => {
+    await assertFails(
+      setDoc(doc(admin, `matches/invalid-factors-${suffix}`), {
+        id: `invalid-factors-${suffix}`,
+        lostItemId: lostItemId,
+        foundItemId: foundItemId,
+        score: 85,
+        matchingFactors: "not-a-map",
+        status: "pending",
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      }),
+    );
+  });
+
+  await runTestCase("Match: Invalid matchingFactors.category type denied", async () => {
+    await assertFails(
+      setDoc(doc(admin, `matches/invalid-factor-cat-${suffix}`), {
+        id: `invalid-factor-cat-${suffix}`,
+        lostItemId: lostItemId,
+        foundItemId: foundItemId,
+        score: 85,
+        matchingFactors: { category: "30", keywords: 35, location: 20 },
+        status: "pending",
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      }),
+    );
+  });
+
+  await runTestCase("Match: Invalid matchingFactors.keywords type denied", async () => {
+    await assertFails(
+      setDoc(doc(admin, `matches/invalid-factor-kw-${suffix}`), {
+        id: `invalid-factor-kw-${suffix}`,
+        lostItemId: lostItemId,
+        foundItemId: foundItemId,
+        score: 85,
+        matchingFactors: { category: 30, keywords: "35", location: 20 },
+        status: "pending",
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      }),
+    );
+  });
+
+  await runTestCase("Match: Invalid matchingFactors.location type denied", async () => {
+    await assertFails(
+      setDoc(doc(admin, `matches/invalid-factor-loc-${suffix}`), {
+        id: `invalid-factor-loc-${suffix}`,
+        lostItemId: lostItemId,
+        foundItemId: foundItemId,
+        score: 85,
+        matchingFactors: { category: 30, keywords: 35, location: "20" },
+        status: "pending",
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      }),
+    );
+  });
+
+  await runTestCase("Match: Extra matchingFactors key denied", async () => {
+    await assertFails(
+      setDoc(doc(admin, `matches/extra-factor-${suffix}`), {
+        id: `extra-factor-${suffix}`,
+        lostItemId: lostItemId,
+        foundItemId: foundItemId,
+        score: 85,
+        matchingFactors: { category: 30, keywords: 35, location: 20, extraFactor: 99 },
+        status: "pending",
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      }),
+    );
+  });
+
+  await runTestCase("Match: Invalid match status denied", async () => {
+    await assertFails(
+      setDoc(doc(admin, `matches/invalid-status-${suffix}`), {
+        id: `invalid-status-${suffix}`,
+        lostItemId: lostItemId,
+        foundItemId: foundItemId,
+        score: 85,
+        matchingFactors: { category: 30, keywords: 35, location: 20 },
+        status: "invalid_status",
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      }),
+    );
+  });
+
+  await runTestCase("Match: Lost item owner (Student A) can read match", async () => {
+    await assertSucceeds(getDoc(doc(studentA, `matches/${matchId}`)));
+  });
+
+  await runTestCase("Match: Found item finder (Student B) can read match", async () => {
+    await assertSucceeds(getDoc(doc(studentB, `matches/${matchId}`)));
+  });
+
+  await runTestCase("Match: Uninvolved student (Student C) reading match denied", async () => {
+    await assertFails(getDoc(doc(studentC, `matches/${matchId}`)));
+  });
+
+  await runTestCase("Match: Unauthenticated user reading match denied", async () => {
+    await assertFails(getDoc(doc(unauthenticated, `matches/${matchId}`)));
+  });
+
+  await runTestCase("Match: Student creation & modification denied", async () => {
+    await assertFails(
+      setDoc(doc(studentA, `matches/student-match-${suffix}`), {
+        id: `student-match-${suffix}`,
+        lostItemId: lostItemId,
+        foundItemId: foundItemId,
+        score: 99,
+        matchingFactors: { category: 50, keywords: 49, location: 0 },
+        status: "verified",
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      }),
+    );
+    await assertFails(
+      updateDoc(doc(studentA, `matches/${matchId}`), {
+        status: "verified",
+      }),
+    );
+    await assertFails(deleteDoc(doc(studentA, `matches/${matchId}`)));
+  });
+
+  // ==========================================
+  // 4. CLAIMS TESTS & VALIDATIONS
+  // ==========================================
+  const claimId = `claim-${suffix}`;
+  const claimRef = doc(studentA, `claims/${claimId}`);
+
+  await runTestCase("Claim: Student A creates valid claim for self with status pending & serverTimestamp", async () => {
+    await assertSucceeds(
+      setDoc(claimRef, {
+        id: claimId,
+        foundItemId: foundItemId,
+        claimantId: studentAUid,
+        proofText: "I lost this blue item at the library.",
+        proofImageUrls: ["https://example.test/img1.jpg"],
+        status: "pending",
+        reviewedBy: null,
+        reviewedAt: null,
+        rejectionReason: null,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      }),
+    );
+  });
+
+  await runTestCase("Claim: Creation with non-string proofImageUrl element denied", async () => {
+    await assertFails(
+      setDoc(doc(studentA, `claims/bad-img-element-${suffix}`), {
+        id: `bad-img-element-${suffix}`,
+        foundItemId: foundItemId,
+        claimantId: studentAUid,
+        proofText: "I lost this.",
+        proofImageUrls: ["https://example.test/img1.jpg", 12345], // number inside list
+        status: "pending",
+        reviewedBy: null,
+        reviewedAt: null,
+        rejectionReason: null,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      }),
+    );
+  });
+
+  await runTestCase("Claim: Five string proof image URLs accepted", async () => {
+    await assertSucceeds(
+      setDoc(doc(studentA, `claims/five-proof-urls-${suffix}`), {
+        id: `five-proof-urls-${suffix}`,
+        foundItemId: foundItemId,
+        claimantId: studentAUid,
+        proofText: "I lost this.",
+        proofImageUrls: ["a", "b", "c", "d", "e"],
+        status: "pending",
+        reviewedBy: null,
+        reviewedAt: null,
+        rejectionReason: null,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      }),
+    );
+  });
+
+  await runTestCase("Claim: Non-string proof image URL after index three denied", async () => {
+    await assertFails(
+      setDoc(doc(studentA, `claims/late-bad-proof-url-${suffix}`), {
+        id: `late-bad-proof-url-${suffix}`,
+        foundItemId: foundItemId,
+        claimantId: studentAUid,
+        proofText: "I lost this.",
+        proofImageUrls: ["a", "b", "c", "d", 12345],
+        status: "pending",
+        reviewedBy: null,
+        reviewedAt: null,
+        rejectionReason: null,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      }),
+    );
+  });
+
+  await runTestCase("Claim: Missing required field denied", async () => {
+    await assertFails(
+      setDoc(doc(studentA, `claims/missing-field-${suffix}`), {
+        id: `missing-field-${suffix}`,
+        foundItemId: foundItemId,
+        claimantId: studentAUid,
+        proofImageUrls: [],
+        status: "pending",
+        reviewedBy: null,
+        reviewedAt: null,
+        rejectionReason: null,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      }),
+    );
+  });
+
+  await runTestCase("Claim: Invalid proofText type denied", async () => {
+    await assertFails(
+      setDoc(doc(studentA, `claims/invalid-proof-${suffix}`), {
+        id: `invalid-proof-${suffix}`,
+        foundItemId: foundItemId,
+        claimantId: studentAUid,
+        proofText: 12345,
+        proofImageUrls: [],
+        status: "pending",
+        reviewedBy: null,
+        reviewedAt: null,
+        rejectionReason: null,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      }),
+    );
+  });
+
+  await runTestCase("Claim: Invalid proofImageUrls type denied", async () => {
+    await assertFails(
+      setDoc(doc(studentA, `claims/invalid-urls-${suffix}`), {
+        id: `invalid-urls-${suffix}`,
+        foundItemId: foundItemId,
+        claimantId: studentAUid,
+        proofText: "Valid proof",
+        proofImageUrls: "not-a-list",
+        status: "pending",
+        reviewedBy: null,
+        reviewedAt: null,
+        rejectionReason: null,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      }),
+    );
+  });
+
+  await runTestCase("Claim: Invalid status denied on creation", async () => {
+    await assertFails(
+      setDoc(doc(studentA, `claims/approved-claim-${suffix}`), {
+        id: `approved-claim-${suffix}`,
+        foundItemId: foundItemId,
+        claimantId: studentAUid,
+        proofText: "Fake claim",
+        proofImageUrls: [],
+        status: "approved",
+        reviewedBy: null,
+        reviewedAt: null,
+        rejectionReason: null,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      }),
+    );
+  });
+
+  await runTestCase("Claim: Admin cannot change claimantId on update", async () => {
+    await assertFails(
+      updateDoc(doc(admin, `claims/${claimId}`), {
+        claimantId: studentBUid,
+        updatedAt: serverTimestamp(),
+      }),
+    );
+  });
+
+  await runTestCase("Claim: Admin cannot change foundItemId on update", async () => {
+    await assertFails(
+      updateDoc(doc(admin, `claims/${claimId}`), {
+        foundItemId: `other-found-${suffix}`,
+        updatedAt: serverTimestamp(),
+      }),
+    );
+  });
+
+  await runTestCase("Claim: Admin cannot change createdAt on update", async () => {
+    await assertFails(
+      updateDoc(doc(admin, `claims/${claimId}`), {
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      }),
+    );
+  });
+
+  await runTestCase("Claim: Admin cannot inject arbitrary field on update", async () => {
+    await assertFails(
+      updateDoc(doc(admin, `claims/${claimId}`), {
+        injectedField: "bad",
+        updatedAt: serverTimestamp(),
+      }),
+    );
+  });
+
+  await runTestCase("Claim State Consistency: Admin approving claim without reviewedBy/reviewedAt denied", async () => {
+    await assertFails(
+      updateDoc(doc(admin, `claims/${claimId}`), {
+        status: "approved",
+        reviewedBy: null,
+        reviewedAt: null,
+        updatedAt: serverTimestamp(),
+      }),
+    );
+  });
+
+  await runTestCase("Claim State Consistency: Admin approving claim with rejectionReason denied", async () => {
+    await assertFails(
+      updateDoc(doc(admin, `claims/${claimId}`), {
+        status: "approved",
+        reviewedBy: adminUid,
+        reviewedAt: serverTimestamp(),
+        rejectionReason: "Invalid reason for approved",
+        updatedAt: serverTimestamp(),
+      }),
+    );
+  });
+
+  await runTestCase("Claim State Consistency: Admin rejecting claim without rejectionReason denied", async () => {
+    await assertFails(
+      updateDoc(doc(admin, `claims/${claimId}`), {
+        status: "rejected",
+        reviewedBy: adminUid,
+        reviewedAt: serverTimestamp(),
+        rejectionReason: null,
+        updatedAt: serverTimestamp(),
+      }),
+    );
+  });
+
+  await runTestCase("Claim State Consistency: Admin requiring more proof with null rejectionReason allowed", async () => {
+    await assertSucceeds(
+      updateDoc(doc(admin, `claims/${claimId}`), {
+        status: "more_proof_required",
+        reviewedBy: adminUid,
+        reviewedAt: serverTimestamp(),
+        rejectionReason: null,
+        updatedAt: serverTimestamp(),
+      }),
+    );
+  });
+
+  await runTestCase("Claim State Consistency: Admin requiring more proof with rejectionReason denied", async () => {
+    await assertFails(
+      updateDoc(doc(admin, `claims/${claimId}`), {
+        status: "more_proof_required",
+        reviewedBy: adminUid,
+        reviewedAt: serverTimestamp(),
+        rejectionReason: "More proof needed",
+        updatedAt: serverTimestamp(),
+      }),
+    );
+  });
+
+  await runTestCase("Claim: Admin reviewing claim valid approval transition", async () => {
+    await assertSucceeds(
+      updateDoc(doc(admin, `claims/${claimId}`), {
+        status: "approved",
+        reviewedBy: adminUid,
+        reviewedAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      }),
+    );
+  });
+
+  // ==========================================
+  // 5. NOTIFICATIONS TESTS & VALIDATIONS
+  // ==========================================
+  const notificationId = `notif-${suffix}`;
+
+  await runTestCase("Notification: Invalid relatedItemId type denied", async () => {
+    await assertFails(
+      setDoc(doc(admin, `notifications/invalid-item-${suffix}`), {
+        id: `invalid-item-${suffix}`,
+        recipientId: studentAUid,
+        type: "CLAIM_APPROVED",
+        title: "Claim Approved",
+        message: "Message",
+        relatedItemId: 12345,
+        relatedMatchId: null,
+        relatedClaimId: null,
+        read: false,
+        createdAt: serverTimestamp(),
+      }),
+    );
+  });
+
+  await runTestCase("Notification: Invalid relatedMatchId type denied", async () => {
+    await assertFails(
+      setDoc(doc(admin, `notifications/invalid-match-${suffix}`), {
+        id: `invalid-match-${suffix}`,
+        recipientId: studentAUid,
+        type: "CLAIM_APPROVED",
+        title: "Claim Approved",
+        message: "Message",
+        relatedItemId: null,
+        relatedMatchId: 12345,
+        relatedClaimId: null,
+        read: false,
+        createdAt: serverTimestamp(),
+      }),
+    );
+  });
+
+  await runTestCase("Notification: Invalid relatedClaimId type denied", async () => {
+    await assertFails(
+      setDoc(doc(admin, `notifications/invalid-claim-${suffix}`), {
+        id: `invalid-claim-${suffix}`,
+        recipientId: studentAUid,
+        type: "CLAIM_APPROVED",
+        title: "Claim Approved",
+        message: "Message",
+        relatedItemId: null,
+        relatedMatchId: null,
+        relatedClaimId: 12345,
+        read: false,
+        createdAt: serverTimestamp(),
+      }),
+    );
+  });
+
+  await runTestCase("Notification: Invalid notification type denied", async () => {
+    await assertFails(
+      setDoc(doc(admin, `notifications/invalid-type-${suffix}`), {
+        id: `invalid-type-${suffix}`,
+        recipientId: studentAUid,
+        type: "BAD_NOTIFICATION_TYPE",
+        title: "Title",
+        message: "Message",
+        relatedItemId: null,
+        relatedMatchId: null,
+        relatedClaimId: null,
+        read: false,
+        createdAt: serverTimestamp(),
+      }),
+    );
+  });
+
+  await runTestCase("Notification: Invalid read type denied", async () => {
+    await assertFails(
+      setDoc(doc(admin, `notifications/invalid-read-${suffix}`), {
+        id: `invalid-read-${suffix}`,
+        recipientId: studentAUid,
+        type: "CLAIM_APPROVED",
+        title: "Title",
+        message: "Message",
+        relatedItemId: null,
+        relatedMatchId: null,
+        relatedClaimId: null,
+        read: "false",
+        createdAt: serverTimestamp(),
+      }),
+    );
+  });
+
+  await runTestCase("Notification: Missing required field denied", async () => {
+    await assertFails(
+      setDoc(doc(admin, `notifications/missing-title-${suffix}`), {
+        id: `missing-title-${suffix}`,
+        recipientId: studentAUid,
+        type: "CLAIM_APPROVED",
+        message: "Message",
+        relatedItemId: null,
+        relatedMatchId: null,
+        relatedClaimId: null,
+        read: false,
+        createdAt: serverTimestamp(),
+      }),
+    );
+  });
+
+  await runTestCase("Notification: Admin creates valid notification for student", async () => {
+    await assertSucceeds(
+      setDoc(doc(admin, `notifications/${notificationId}`), {
+        id: notificationId,
+        recipientId: studentAUid,
+        type: "CLAIM_APPROVED",
+        title: "Claim Approved",
+        message: "Your claim has been approved.",
+        relatedItemId: null,
+        relatedMatchId: null,
+        relatedClaimId: claimId,
+        read: false,
+        createdAt: serverTimestamp(),
+      }),
+    );
+  });
+
+  await runTestCase("Notification: Recipient reads own notification allowed", async () => {
+    await assertSucceeds(getDoc(doc(studentA, `notifications/${notificationId}`)));
+  });
+
+  await runTestCase("Notification: Non-recipient reading notification denied", async () => {
+    await assertFails(getDoc(doc(studentB, `notifications/${notificationId}`)));
+  });
+
+  await runTestCase("Notification: Recipient updating read status allowed", async () => {
+    await assertSucceeds(
+      updateDoc(doc(studentA, `notifications/${notificationId}`), {
+        read: true,
+      }),
+    );
+  });
+
+  // ==========================================
+  // 6. ADMIN LOGS TESTS & VALIDATIONS
+  // ==========================================
+  const logId = `log-${suffix}`;
+
+  await runTestCase("AdminLog: Invalid details type denied", async () => {
+    await assertFails(
+      setDoc(doc(admin, `adminLogs/invalid-details-${suffix}`), {
+        id: `invalid-details-${suffix}`,
+        adminId: adminUid,
+        action: "REVIEW_CLAIM",
+        targetType: "claim",
+        targetId: claimId,
+        details: "not-a-map",
+        createdAt: serverTimestamp(),
+      }),
+    );
+  });
+
+  await runTestCase("AdminLog: Missing required field denied", async () => {
+    await assertFails(
+      setDoc(doc(admin, `adminLogs/missing-action-${suffix}`), {
+        id: `missing-action-${suffix}`,
+        adminId: adminUid,
+        targetType: "claim",
+        targetId: claimId,
+        createdAt: serverTimestamp(),
+      }),
+    );
+  });
+
+  await runTestCase("AdminLog: Incorrect adminId denied", async () => {
+    await assertFails(
+      setDoc(doc(admin, `adminLogs/fake-admin-${suffix}`), {
+        id: `fake-admin-${suffix}`,
+        adminId: studentAUid,
+        action: "REVIEW_CLAIM",
+        targetType: "claim",
+        targetId: claimId,
+        createdAt: serverTimestamp(),
+      }),
+    );
+  });
+
+  await runTestCase("AdminLog: Arbitrary field injection denied", async () => {
+    await assertFails(
+      setDoc(doc(admin, `adminLogs/injection-${suffix}`), {
+        id: `injection-${suffix}`,
+        adminId: adminUid,
+        action: "REVIEW_CLAIM",
+        targetType: "claim",
+        targetId: claimId,
+        createdAt: serverTimestamp(),
+        extraField: "bad",
+      }),
+    );
+  });
+
+  await runTestCase("AdminLog: Admin creates valid admin log", async () => {
+    await assertSucceeds(
+      setDoc(doc(admin, `adminLogs/${logId}`), {
+        id: logId,
+        adminId: adminUid,
+        action: "REVIEW_CLAIM",
+        targetType: "claim",
+        targetId: claimId,
+        details: { outcome: "approved" },
+        createdAt: serverTimestamp(),
+      }),
+    );
+  });
+
+  await runTestCase("AdminLog: Admin update denied", async () => {
+    await assertFails(
+      updateDoc(doc(admin, `adminLogs/${logId}`), {
+        action: "ALTERED_ACTION",
+      }),
+    );
+  });
+
+  await runTestCase("AdminLog: Admin delete denied", async () => {
+    await assertFails(deleteDoc(doc(admin, `adminLogs/${logId}`)));
+  });
+
+  // ==========================================
+  // 7. SERVER TIMESTAMPS TESTS
+  // ==========================================
+  await runTestCase("ServerTimestamp: Valid serverTimestamp create accepted", async () => {
+    await assertSucceeds(
+      setDoc(doc(studentA, `lostItems/st-create-${suffix}`), {
+        id: `st-create-${suffix}`,
+        ownerId: studentAUid,
+        itemName: "Phone",
+        category: "Electronics",
+        description: "Black phone",
+        color: "Black",
+        brand: "Pixel",
+        dateLost: "2026-08-19",
+        locationLost: "Lab",
+        imageUrl: null,
+        keywords: ["phone"],
+        status: "active",
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      }),
+    );
+  });
+
+  await runTestCase("ServerTimestamp: Valid serverTimestamp update accepted", async () => {
+    await assertSucceeds(
+      updateDoc(doc(studentA, `lostItems/st-create-${suffix}`), {
+        itemName: "Updated Phone Name",
+        updatedAt: serverTimestamp(),
+      }),
+    );
+  });
+
+  await runTestCase("ServerTimestamp: createdAt modification denied on update", async () => {
+    await assertFails(
+      updateDoc(doc(studentA, `lostItems/st-create-${suffix}`), {
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      }),
+    );
+  });
+
+} finally {
+  await environment.cleanup();
+  const exitCode = failedTests === 0 ? 0 : 1;
+  console.log("\n==========================================");
+  console.log("PHASE 3 TEST SUMMARY");
+  console.log(`Total: ${totalTests}`);
+  console.log(`Passed: ${passedTests}`);
+  console.log(`Failed: ${failedTests}`);
+  console.log(`Exit Code: ${exitCode}`);
+  console.log("==========================================\n");
+  process.exitCode = exitCode;
+}
