@@ -756,6 +756,142 @@ try {
     await assertFails(deleteDoc(doc(studentA, `matches/${matchId}`)));
   });
 
+  // Phase 4.2C.2.2 Match Transition Tests
+  const matchToVerifyId = `match-verify-${suffix}`;
+  const matchToVerifyRef = doc(admin, `matches/${matchToVerifyId}`);
+  await setDoc(matchToVerifyRef, {
+    id: matchToVerifyId,
+    lostItemId: lostItemId,
+    foundItemId: foundItemId,
+    score: 85,
+    matchingFactors: { category: 30, keywords: 35, location: 20 },
+    status: "pending",
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  });
+
+  await runTestCase("Match: Administrator pending -> verified succeeds", async () => {
+    await assertSucceeds(
+      updateDoc(matchToVerifyRef, {
+        status: "verified",
+        updatedAt: serverTimestamp(),
+      }),
+    );
+  });
+
+  const matchToRejectId = `match-reject-${suffix}`;
+  const matchToRejectRef = doc(admin, `matches/${matchToRejectId}`);
+  await setDoc(matchToRejectRef, {
+    id: matchToRejectId,
+    lostItemId: lostItemId,
+    foundItemId: foundItemId,
+    score: 85,
+    matchingFactors: { category: 30, keywords: 35, location: 20 },
+    status: "pending",
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  });
+
+  await runTestCase("Match: Administrator pending -> rejected succeeds", async () => {
+    await assertSucceeds(
+      updateDoc(matchToRejectRef, {
+        status: "rejected",
+        updatedAt: serverTimestamp(),
+      }),
+    );
+  });
+
+  await runTestCase("Match: Non-administrator transition attempt denied", async () => {
+    const matchStudentUpdateId = `match-student-update-${suffix}`;
+    const matchStudentUpdateRef = doc(admin, `matches/${matchStudentUpdateId}`);
+    await setDoc(matchStudentUpdateRef, {
+      id: matchStudentUpdateId,
+      lostItemId: lostItemId,
+      foundItemId: foundItemId,
+      score: 85,
+      matchingFactors: { category: 30, keywords: 35, location: 20 },
+      status: "pending",
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    await assertFails(
+      updateDoc(doc(studentA, `matches/${matchStudentUpdateId}`), {
+        status: "verified",
+        updatedAt: serverTimestamp(),
+      }),
+    );
+  });
+
+  await runTestCase("Match: verified cannot transition back to pending", async () => {
+    await assertFails(
+      updateDoc(matchToVerifyRef, {
+        status: "pending",
+        updatedAt: serverTimestamp(),
+      }),
+    );
+  });
+
+  await runTestCase("Match: verified -> resolved remains denied for now", async () => {
+    await assertFails(
+      updateDoc(matchToVerifyRef, {
+        status: "resolved",
+        updatedAt: serverTimestamp(),
+      }),
+    );
+  });
+
+  await runTestCase("Match: rejected cannot transition again", async () => {
+    await assertFails(
+      updateDoc(matchToRejectRef, {
+        status: "verified",
+        updatedAt: serverTimestamp(),
+      }),
+    );
+    await assertFails(
+      updateDoc(matchToRejectRef, {
+        status: "pending",
+        updatedAt: serverTimestamp(),
+      }),
+    );
+  });
+
+  await runTestCase("Match: Changing immutable fields during transition denied", async () => {
+    const matchImmutableId = `match-immutable-${suffix}`;
+    const matchImmutableRef = doc(admin, `matches/${matchImmutableId}`);
+    await setDoc(matchImmutableRef, {
+      id: matchImmutableId,
+      lostItemId: lostItemId,
+      foundItemId: foundItemId,
+      score: 85,
+      matchingFactors: { category: 30, keywords: 35, location: 20 },
+      status: "pending",
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+
+    await assertFails(
+      updateDoc(matchImmutableRef, {
+        score: 99,
+        status: "verified",
+        updatedAt: serverTimestamp(),
+      }),
+    );
+    await assertFails(
+      updateDoc(matchImmutableRef, {
+        lostItemId: "different-lost-item",
+        status: "verified",
+        updatedAt: serverTimestamp(),
+      }),
+    );
+    await assertFails(
+      updateDoc(matchImmutableRef, {
+        matchingFactors: { category: 40, keywords: 35, location: 20 },
+        status: "verified",
+        updatedAt: serverTimestamp(),
+      }),
+    );
+  });
+
   // ==========================================
   // 4. CLAIMS TESTS & VALIDATIONS
   // ==========================================
