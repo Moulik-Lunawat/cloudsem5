@@ -228,8 +228,10 @@ service cloud.firestore {
         && request.resource.data.score == resource.data.score
         && request.resource.data.matchingFactors == resource.data.matchingFactors
         && request.resource.data.createdAt == resource.data.createdAt
-        && resource.data.status == "pending"
-        && request.resource.data.status in ["verified", "rejected"]
+        && (
+          (resource.data.status == "pending" && request.resource.data.status in ["verified", "rejected"]) ||
+          (resource.data.status == "verified" && request.resource.data.status == "resolved")
+        )
         && request.resource.data.updatedAt == request.time;
 
       allow delete: if false;

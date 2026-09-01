@@ -831,9 +831,85 @@ try {
     );
   });
 
-  await runTestCase("Match: verified -> resolved remains denied for now", async () => {
+  await runTestCase("Match: verified -> rejected denied", async () => {
     await assertFails(
       updateDoc(matchToVerifyRef, {
+        status: "rejected",
+        updatedAt: serverTimestamp(),
+      }),
+    );
+  });
+
+  await runTestCase("Match: Administrator verified -> resolved succeeds", async () => {
+    await assertSucceeds(
+      updateDoc(matchToVerifyRef, {
+        status: "resolved",
+        updatedAt: serverTimestamp(),
+      }),
+    );
+  });
+
+  await runTestCase("Match: pending -> resolved denied", async () => {
+    const matchPendingResId = `match-pending-res-${suffix}`;
+    const matchPendingResRef = doc(admin, `matches/${matchPendingResId}`);
+    await setDoc(matchPendingResRef, {
+      id: matchPendingResId,
+      lostItemId: lostItemId,
+      foundItemId: foundItemId,
+      score: 85,
+      matchingFactors: { category: 30, keywords: 35, location: 20 },
+      status: "pending",
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    await assertFails(
+      updateDoc(matchPendingResRef, {
+        status: "resolved",
+        updatedAt: serverTimestamp(),
+      }),
+    );
+  });
+
+  await runTestCase("Match: resolved cannot transition again", async () => {
+    await assertFails(
+      updateDoc(matchToVerifyRef, {
+        status: "verified",
+        updatedAt: serverTimestamp(),
+      }),
+    );
+    await assertFails(
+      updateDoc(matchToVerifyRef, {
+        status: "pending",
+        updatedAt: serverTimestamp(),
+      }),
+    );
+    await assertFails(
+      updateDoc(matchToVerifyRef, {
+        status: "rejected",
+        updatedAt: serverTimestamp(),
+      }),
+    );
+  });
+
+  await runTestCase("Match: Non-administrator verified -> resolved denied", async () => {
+    const matchVerStudentId = `match-ver-stu-${suffix}`;
+    const matchVerStudentRef = doc(admin, `matches/${matchVerStudentId}`);
+    await setDoc(matchVerStudentRef, {
+      id: matchVerStudentId,
+      lostItemId: lostItemId,
+      foundItemId: foundItemId,
+      score: 85,
+      matchingFactors: { category: 30, keywords: 35, location: 20 },
+      status: "pending",
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    await updateDoc(matchVerStudentRef, {
+      status: "verified",
+      updatedAt: serverTimestamp(),
+    });
+    await assertFails(
+      updateDoc(doc(studentA, `matches/${matchVerStudentId}`), {
         status: "resolved",
         updatedAt: serverTimestamp(),
       }),
@@ -850,6 +926,12 @@ try {
     await assertFails(
       updateDoc(matchToRejectRef, {
         status: "pending",
+        updatedAt: serverTimestamp(),
+      }),
+    );
+    await assertFails(
+      updateDoc(matchToRejectRef, {
+        status: "resolved",
         updatedAt: serverTimestamp(),
       }),
     );
