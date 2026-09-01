@@ -674,6 +674,51 @@ try {
     );
   });
 
+  await runTestCase("Match: Administrator creation with verified status denied", async () => {
+    await assertFails(
+      setDoc(doc(admin, `matches/verified-${suffix}`), {
+        id: `verified-${suffix}`,
+        lostItemId: lostItemId,
+        foundItemId: foundItemId,
+        score: 85,
+        matchingFactors: { category: 30, keywords: 35, location: 20 },
+        status: "verified",
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      }),
+    );
+  });
+
+  await runTestCase("Match: Administrator creation with rejected status denied", async () => {
+    await assertFails(
+      setDoc(doc(admin, `matches/rejected-${suffix}`), {
+        id: `rejected-${suffix}`,
+        lostItemId: lostItemId,
+        foundItemId: foundItemId,
+        score: 85,
+        matchingFactors: { category: 30, keywords: 35, location: 20 },
+        status: "rejected",
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      }),
+    );
+  });
+
+  await runTestCase("Match: Administrator creation with resolved status denied", async () => {
+    await assertFails(
+      setDoc(doc(admin, `matches/resolved-${suffix}`), {
+        id: `resolved-${suffix}`,
+        lostItemId: lostItemId,
+        foundItemId: foundItemId,
+        score: 85,
+        matchingFactors: { category: 30, keywords: 35, location: 20 },
+        status: "resolved",
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      }),
+    );
+  });
+
   await runTestCase("Match: Lost item owner (Student A) can read match", async () => {
     await assertSucceeds(getDoc(doc(studentA, `matches/${matchId}`)));
   });
