@@ -19,6 +19,7 @@ import type {
   LostItemStatus,
   UpdateLostItemInput,
 } from "../../types/lostItem.js";
+import { getAuthorizationContext } from "../authorizationContext.js";
 import { ServiceError, withDataLayerError } from "../serviceError.js";
 import {
   validateCreateLostItem,
@@ -34,8 +35,8 @@ export async function createLostItem(
   auth: Auth,
   input: CreateLostItemInput,
 ): Promise<string> {
-  const user = auth.currentUser;
-  if (!user) {
+  const authContext = await getAuthorizationContext(auth);
+  if (!authContext.isAuthenticated) {
     throw new ServiceError("unauthorized", "Authentication is required.");
   }
   validateCreateLostItem(input);
@@ -46,7 +47,7 @@ export async function createLostItem(
   const itemData = {
     ...input,
     id: newRef.id,
-    ownerId: user.uid,
+    ownerId: authContext.uid,
     status: "active" as const,
     createdAt: timestamp,
     updatedAt: timestamp,
@@ -97,14 +98,14 @@ export async function getMyLostItems(
   auth: Auth,
   statusFilter?: LostItemStatus,
 ): Promise<LostItem[]> {
-  const user = auth.currentUser;
-  if (!user) {
+  const authContext = await getAuthorizationContext(auth);
+  if (!authContext.isAuthenticated) {
     throw new ServiceError("unauthorized", "Authentication is required.");
   }
   if (statusFilter !== undefined) validateLostItemStatus(statusFilter);
 
   const colRef = collection(db, COLLECTION_NAME);
-  const constraints: QueryConstraint[] = [where("ownerId", "==", user.uid)];
+  const constraints: QueryConstraint[] = [where("ownerId", "==", authContext.uid)];
 
   if (statusFilter) {
     constraints.push(where("status", "==", statusFilter));

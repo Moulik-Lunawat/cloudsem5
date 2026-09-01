@@ -19,6 +19,7 @@ import type {
   FoundItemStatus,
   UpdateFoundItemInput,
 } from "../../types/foundItem.js";
+import { getAuthorizationContext } from "../authorizationContext.js";
 import { ServiceError, withDataLayerError } from "../serviceError.js";
 import {
   validateCreateFoundItem,
@@ -34,8 +35,8 @@ export async function createFoundItem(
   auth: Auth,
   input: CreateFoundItemInput,
 ): Promise<string> {
-  const user = auth.currentUser;
-  if (!user) {
+  const authContext = await getAuthorizationContext(auth);
+  if (!authContext.isAuthenticated) {
     throw new ServiceError("unauthorized", "Authentication is required.");
   }
   validateCreateFoundItem(input);
@@ -46,7 +47,7 @@ export async function createFoundItem(
   const itemData = {
     ...input,
     id: newRef.id,
-    finderId: user.uid,
+    finderId: authContext.uid,
     status: "active" as const,
     createdAt: timestamp,
     updatedAt: timestamp,
@@ -97,14 +98,14 @@ export async function getMyFoundItems(
   auth: Auth,
   statusFilter?: FoundItemStatus,
 ): Promise<FoundItem[]> {
-  const user = auth.currentUser;
-  if (!user) {
+  const authContext = await getAuthorizationContext(auth);
+  if (!authContext.isAuthenticated) {
     throw new ServiceError("unauthorized", "Authentication is required.");
   }
   if (statusFilter !== undefined) validateFoundItemStatus(statusFilter);
 
   const colRef = collection(db, COLLECTION_NAME);
-  const constraints: QueryConstraint[] = [where("finderId", "==", user.uid)];
+  const constraints: QueryConstraint[] = [where("finderId", "==", authContext.uid)];
 
   if (statusFilter) {
     constraints.push(where("status", "==", statusFilter));
