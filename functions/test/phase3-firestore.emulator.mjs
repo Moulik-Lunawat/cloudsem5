@@ -717,6 +717,24 @@ try {
   const claimId = `claim-${suffix}`;
   const claimRef = doc(studentA, `claims/${claimId}`);
 
+  async function createPendingClaim(id) {
+    await assertSucceeds(
+      setDoc(doc(studentA, `claims/${id}`), {
+        id,
+        foundItemId: foundItemId,
+        claimantId: studentAUid,
+        proofText: "I lost this blue item at the library.",
+        proofImageUrls: ["https://example.test/img1.jpg"],
+        status: "pending",
+        reviewedBy: null,
+        reviewedAt: null,
+        rejectionReason: null,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      }),
+    );
+  }
+
   await runTestCase("Claim: Student A creates valid claim for self with status pending & serverTimestamp", async () => {
     await assertSucceeds(
       setDoc(claimRef, {
@@ -931,7 +949,7 @@ try {
     );
   });
 
-  await runTestCase("Claim State Consistency: Admin requiring more proof with null rejectionReason allowed", async () => {
+  await runTestCase("Claim Lifecycle: Pending to more proof required allowed for administrator", async () => {
     await assertSucceeds(
       updateDoc(doc(admin, `claims/${claimId}`), {
         status: "more_proof_required",
@@ -943,27 +961,84 @@ try {
     );
   });
 
-  await runTestCase("Claim State Consistency: Admin requiring more proof with rejectionReason denied", async () => {
+  await runTestCase("Claim Lifecycle: More proof required to pending denied", async () => {
     await assertFails(
       updateDoc(doc(admin, `claims/${claimId}`), {
-        status: "more_proof_required",
+        status: "pending",
         reviewedBy: adminUid,
         reviewedAt: serverTimestamp(),
-        rejectionReason: "More proof needed",
+        rejectionReason: null,
         updatedAt: serverTimestamp(),
       }),
     );
   });
 
-  await runTestCase("Claim: Admin reviewing claim valid approval transition", async () => {
+  await runTestCase("Claim Lifecycle: Pending to approved allowed for administrator", async () => {
+    const lifecycleClaimId = `claim-approved-${suffix}`;
+    await createPendingClaim(lifecycleClaimId);
     await assertSucceeds(
-      updateDoc(doc(admin, `claims/${claimId}`), {
+      updateDoc(doc(admin, `claims/${lifecycleClaimId}`), {
         status: "approved",
         reviewedBy: adminUid,
         reviewedAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       }),
     );
+  });
+
+  await runTestCase("Claim Lifecycle: Pending to rejected allowed for administrator", async () => {
+    const lifecycleClaimId = `claim-rejected-${suffix}`;
+    await createPendingClaim(lifecycleClaimId);
+    await assertSucceeds(
+      updateDoc(doc(admin, `claims/${lifecycleClaimId}`), {
+        status: "rejected",
+        reviewedBy: adminUid,
+        reviewedAt: serverTimestamp(),
+        rejectionReason: "Evidence does not identify the item.",
+        updatedAt: serverTimestamp(),
+      }),
+    );
+  });
+
+  await runTestCase("Claim Lifecycle: Approved to pending denied", async () => {
+    const lifecycleClaimId = `claim-approved-pending-${suffix}`;
+    await createPendingClaim(lifecycleClaimId);
+    await assertSucceeds(updateDoc(doc(admin, `claims/${lifecycleClaimId}`), {
+      status: "approved", reviewedBy: adminUid, reviewedAt: serverTimestamp(), updatedAt: serverTimestamp(),
+    }));
+    await assertFails(updateDoc(doc(admin, `claims/${lifecycleClaimId}`), {
+      status: "pending", reviewedBy: null, reviewedAt: null, rejectionReason: null, updatedAt: serverTimestamp(),
+    }));
+  });
+
+  await runTestCase("Claim Lifecycle: Approved to rejected denied", async () => {
+    const lifecycleClaimId = `claim-approved-rejected-${suffix}`;
+    await createPendingClaim(lifecycleClaimId);
+    await assertSucceeds(updateDoc(doc(admin, `claims/${lifecycleClaimId}`), {
+      status: "approved", reviewedBy: adminUid, reviewedAt: serverTimestamp(), updatedAt: serverTimestamp(),
+    }));
+    await assertFails(updateDoc(doc(admin, `claims/${lifecycleClaimId}`), {
+      status: "rejected", reviewedBy: adminUid, reviewedAt: serverTimestamp(), rejectionReason: "Changed decision.", updatedAt: serverTimestamp(),
+    }));
+  });
+
+  await runTestCase("Claim Lifecycle: Rejected to approved denied", async () => {
+    const lifecycleClaimId = `claim-rejected-approved-${suffix}`;
+    await createPendingClaim(lifecycleClaimId);
+    await assertSucceeds(updateDoc(doc(admin, `claims/${lifecycleClaimId}`), {
+      status: "rejected", reviewedBy: adminUid, reviewedAt: serverTimestamp(), rejectionReason: "Insufficient evidence.", updatedAt: serverTimestamp(),
+    }));
+    await assertFails(updateDoc(doc(admin, `claims/${lifecycleClaimId}`), {
+      status: "approved", reviewedBy: adminUid, reviewedAt: serverTimestamp(), rejectionReason: null, updatedAt: serverTimestamp(),
+    }));
+  });
+
+  await runTestCase("Claim Lifecycle: Non-administrator review transition denied", async () => {
+    const lifecycleClaimId = `claim-student-review-${suffix}`;
+    await createPendingClaim(lifecycleClaimId);
+    await assertFails(updateDoc(doc(studentA, `claims/${lifecycleClaimId}`), {
+      status: "approved", reviewedBy: studentAUid, reviewedAt: serverTimestamp(), rejectionReason: null, updatedAt: serverTimestamp(),
+    }));
   });
 
   // ==========================================
