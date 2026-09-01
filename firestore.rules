@@ -131,23 +131,36 @@ service cloud.firestore {
 
       allow update: if signedIn()
         && (resource.data.ownerId == request.auth.uid || isAdmin())
-        && request.resource.data.diff(resource.data).affectedKeys()
-          .hasOnly(["itemName", "category", "description", "color", "brand", "dateLost", "locationLost", "imageUrl", "keywords", "updatedAt"])
-        && request.resource.data.ownerId == resource.data.ownerId
-        && resource.data.status == "active"
-        && request.resource.data.status == "active"
-        && request.resource.data.createdAt == resource.data.createdAt
-        && request.resource.data.id == resource.data.id
-        && request.resource.data.itemName is string && request.resource.data.itemName.size() > 0
-        && request.resource.data.category is string && request.resource.data.category.size() > 0
-        && request.resource.data.description is string
-        && request.resource.data.color is string
-        && request.resource.data.brand is string
-        && request.resource.data.dateLost is string
-        && request.resource.data.locationLost is string
-        && (request.resource.data.imageUrl == null || request.resource.data.imageUrl is string)
-        && isStringList(request.resource.data.keywords)
-        && request.resource.data.updatedAt == request.time;
+        && (
+          (
+            request.resource.data.diff(resource.data).affectedKeys()
+              .hasOnly(["itemName", "category", "description", "color", "brand", "dateLost", "locationLost", "imageUrl", "keywords", "updatedAt"])
+            && request.resource.data.ownerId == resource.data.ownerId
+            && resource.data.status == "active"
+            && request.resource.data.status == "active"
+            && request.resource.data.createdAt == resource.data.createdAt
+            && request.resource.data.id == resource.data.id
+            && request.resource.data.itemName is string && request.resource.data.itemName.size() > 0
+            && request.resource.data.category is string && request.resource.data.category.size() > 0
+            && request.resource.data.description is string
+            && request.resource.data.color is string
+            && request.resource.data.brand is string
+            && request.resource.data.dateLost is string
+            && request.resource.data.locationLost is string
+            && (request.resource.data.imageUrl == null || request.resource.data.imageUrl is string)
+            && isStringList(request.resource.data.keywords)
+            && request.resource.data.updatedAt == request.time
+          ) || (
+            request.resource.data.keys().hasOnly(["id", "ownerId", "itemName", "category", "description", "color", "brand", "dateLost", "locationLost", "imageUrl", "keywords", "status", "createdAt", "updatedAt"])
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(["status", "updatedAt"])
+            && request.resource.data.id == resource.data.id
+            && request.resource.data.ownerId == resource.data.ownerId
+            && request.resource.data.createdAt == resource.data.createdAt
+            && resource.data.status == "active"
+            && request.resource.data.status == "archived"
+            && request.resource.data.updatedAt == request.time
+          )
+        );
 
       allow delete: if false;
     }
@@ -175,23 +188,36 @@ service cloud.firestore {
 
       allow update: if signedIn()
         && (resource.data.finderId == request.auth.uid || isAdmin())
-        && request.resource.data.diff(resource.data).affectedKeys()
-          .hasOnly(["itemName", "category", "description", "color", "brand", "dateFound", "locationFound", "imageUrl", "keywords", "updatedAt"])
-        && request.resource.data.finderId == resource.data.finderId
-        && resource.data.status == "active"
-        && request.resource.data.status == "active"
-        && request.resource.data.createdAt == resource.data.createdAt
-        && request.resource.data.id == resource.data.id
-        && request.resource.data.itemName is string && request.resource.data.itemName.size() > 0
-        && request.resource.data.category is string && request.resource.data.category.size() > 0
-        && request.resource.data.description is string
-        && request.resource.data.color is string
-        && request.resource.data.brand is string
-        && request.resource.data.dateFound is string
-        && request.resource.data.locationFound is string
-        && (request.resource.data.imageUrl == null || request.resource.data.imageUrl is string)
-        && isStringList(request.resource.data.keywords)
-        && request.resource.data.updatedAt == request.time;
+        && (
+          (
+            request.resource.data.diff(resource.data).affectedKeys()
+              .hasOnly(["itemName", "category", "description", "color", "brand", "dateFound", "locationFound", "imageUrl", "keywords", "updatedAt"])
+            && request.resource.data.finderId == resource.data.finderId
+            && resource.data.status == "active"
+            && request.resource.data.status == "active"
+            && request.resource.data.createdAt == resource.data.createdAt
+            && request.resource.data.id == resource.data.id
+            && request.resource.data.itemName is string && request.resource.data.itemName.size() > 0
+            && request.resource.data.category is string && request.resource.data.category.size() > 0
+            && request.resource.data.description is string
+            && request.resource.data.color is string
+            && request.resource.data.brand is string
+            && request.resource.data.dateFound is string
+            && request.resource.data.locationFound is string
+            && (request.resource.data.imageUrl == null || request.resource.data.imageUrl is string)
+            && isStringList(request.resource.data.keywords)
+            && request.resource.data.updatedAt == request.time
+          ) || (
+            request.resource.data.keys().hasOnly(["id", "finderId", "itemName", "category", "description", "color", "brand", "dateFound", "locationFound", "imageUrl", "keywords", "status", "createdAt", "updatedAt"])
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(["status", "updatedAt"])
+            && request.resource.data.id == resource.data.id
+            && request.resource.data.finderId == resource.data.finderId
+            && request.resource.data.createdAt == resource.data.createdAt
+            && resource.data.status == "active"
+            && request.resource.data.status == "archived"
+            && request.resource.data.updatedAt == request.time
+          )
+        );
 
       allow delete: if false;
     }

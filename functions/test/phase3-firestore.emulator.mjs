@@ -378,6 +378,143 @@ try {
     );
   });
 
+  // LostItem Archiving Tests
+  const lostItemArchiveOwnerId = `lost-arc-owner-${suffix}`;
+  const lostItemArchiveOwnerRef = doc(studentA, `lostItems/${lostItemArchiveOwnerId}`);
+  await setDoc(lostItemArchiveOwnerRef, {
+    id: lostItemArchiveOwnerId,
+    ownerId: studentAUid,
+    itemName: "Archiving Wallet",
+    category: "Personal",
+    description: "Leather wallet",
+    color: "Black",
+    brand: "Fossil",
+    dateLost: "2026-08-18",
+    locationLost: "Gym",
+    imageUrl: null,
+    keywords: ["wallet"],
+    status: "active",
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  });
+
+  await runTestCase("LostItem: Owner active -> archived succeeds", async () => {
+    await assertSucceeds(
+      updateDoc(lostItemArchiveOwnerRef, {
+        status: "archived",
+        updatedAt: serverTimestamp(),
+      }),
+    );
+  });
+
+  const lostItemArchiveAdminId = `lost-arc-admin-${suffix}`;
+  const lostItemArchiveAdminRef = doc(admin, `lostItems/${lostItemArchiveAdminId}`);
+  await setDoc(doc(studentA, `lostItems/${lostItemArchiveAdminId}`), {
+    id: lostItemArchiveAdminId,
+    ownerId: studentAUid,
+    itemName: "Archiving Umbrella",
+    category: "Personal",
+    description: "Black umbrella",
+    color: "Black",
+    brand: "None",
+    dateLost: "2026-08-18",
+    locationLost: "Hallway",
+    imageUrl: null,
+    keywords: ["umbrella"],
+    status: "active",
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  });
+
+  await runTestCase("LostItem: Administrator active -> archived succeeds", async () => {
+    await assertSucceeds(
+      updateDoc(lostItemArchiveAdminRef, {
+        status: "archived",
+        updatedAt: serverTimestamp(),
+      }),
+    );
+  });
+
+  await runTestCase("LostItem: Unrelated authenticated user active -> archived denied", async () => {
+    const lostItemUnrelatedId = `lost-arc-unrel-${suffix}`;
+    await setDoc(doc(studentA, `lostItems/${lostItemUnrelatedId}`), {
+      id: lostItemUnrelatedId,
+      ownerId: studentAUid,
+      itemName: "Unrelated Item",
+      category: "Personal",
+      description: "Item",
+      color: "Red",
+      brand: "None",
+      dateLost: "2026-08-18",
+      locationLost: "Lab",
+      imageUrl: null,
+      keywords: ["item"],
+      status: "active",
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    await assertFails(
+      updateDoc(doc(studentB, `lostItems/${lostItemUnrelatedId}`), {
+        status: "archived",
+        updatedAt: serverTimestamp(),
+      }),
+    );
+  });
+
+  await runTestCase("LostItem: archived -> active denied", async () => {
+    await assertFails(
+      updateDoc(lostItemArchiveOwnerRef, {
+        status: "active",
+        updatedAt: serverTimestamp(),
+      }),
+    );
+  });
+
+  await runTestCase("LostItem: active -> matched denied", async () => {
+    await assertFails(
+      updateDoc(lostItemRef, {
+        status: "matched",
+        updatedAt: serverTimestamp(),
+      }),
+    );
+  });
+
+  await runTestCase("LostItem: Changing immutable or metadata field while archiving denied", async () => {
+    const lostItemImmutableArchiveId = `lost-arc-immut-${suffix}`;
+    const lostItemImmutableArchiveRef = doc(studentA, `lostItems/${lostItemImmutableArchiveId}`);
+    await setDoc(lostItemImmutableArchiveRef, {
+      id: lostItemImmutableArchiveId,
+      ownerId: studentAUid,
+      itemName: "Immutable Test Item",
+      category: "Personal",
+      description: "Desc",
+      color: "Blue",
+      brand: "Brand",
+      dateLost: "2026-08-18",
+      locationLost: "Room",
+      imageUrl: null,
+      keywords: ["test"],
+      status: "active",
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+
+    await assertFails(
+      updateDoc(lostItemImmutableArchiveRef, {
+        itemName: "Changed Name",
+        status: "archived",
+        updatedAt: serverTimestamp(),
+      }),
+    );
+    await assertFails(
+      updateDoc(lostItemImmutableArchiveRef, {
+        ownerId: studentBUid,
+        status: "archived",
+        updatedAt: serverTimestamp(),
+      }),
+    );
+  });
+
   await runTestCase("LostItem: Physical delete denied for student and admin", async () => {
     await assertFails(deleteDoc(lostItemRef));
     await assertFails(deleteDoc(doc(admin, `lostItems/${lostItemId}`)));
@@ -525,9 +662,146 @@ try {
     );
   });
 
-  await runTestCase("FoundItem: Finder updating status denied", async () => {
+  await runTestCase("FoundItem: Finder updating status to claimed denied", async () => {
     await assertFails(
       updateDoc(foundItemRef, {
+        status: "claimed",
+        updatedAt: serverTimestamp(),
+      }),
+    );
+  });
+
+  // FoundItem Archiving Tests
+  const foundItemArchiveFinderId = `found-arc-finder-${suffix}`;
+  const foundItemArchiveFinderRef = doc(studentB, `foundItems/${foundItemArchiveFinderId}`);
+  await setDoc(foundItemArchiveFinderRef, {
+    id: foundItemArchiveFinderId,
+    finderId: studentBUid,
+    itemName: "Archiving Watch",
+    category: "Electronics",
+    description: "Smartwatch",
+    color: "Black",
+    brand: "Apple",
+    dateFound: "2026-08-18",
+    locationFound: "Gym",
+    imageUrl: null,
+    keywords: ["watch"],
+    status: "active",
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  });
+
+  await runTestCase("FoundItem: Finder active -> archived succeeds", async () => {
+    await assertSucceeds(
+      updateDoc(foundItemArchiveFinderRef, {
+        status: "archived",
+        updatedAt: serverTimestamp(),
+      }),
+    );
+  });
+
+  const foundItemArchiveAdminId = `found-arc-admin-${suffix}`;
+  const foundItemArchiveAdminRef = doc(admin, `foundItems/${foundItemArchiveAdminId}`);
+  await setDoc(doc(studentB, `foundItems/${foundItemArchiveAdminId}`), {
+    id: foundItemArchiveAdminId,
+    finderId: studentBUid,
+    itemName: "Archiving Jacket",
+    category: "Clothing",
+    description: "Denim jacket",
+    color: "Blue",
+    brand: "Levis",
+    dateFound: "2026-08-18",
+    locationFound: "Cafeteria",
+    imageUrl: null,
+    keywords: ["jacket"],
+    status: "active",
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  });
+
+  await runTestCase("FoundItem: Administrator active -> archived succeeds", async () => {
+    await assertSucceeds(
+      updateDoc(foundItemArchiveAdminRef, {
+        status: "archived",
+        updatedAt: serverTimestamp(),
+      }),
+    );
+  });
+
+  await runTestCase("FoundItem: Unrelated authenticated user active -> archived denied", async () => {
+    const foundItemUnrelatedId = `found-arc-unrel-${suffix}`;
+    await setDoc(doc(studentB, `foundItems/${foundItemUnrelatedId}`), {
+      id: foundItemUnrelatedId,
+      finderId: studentBUid,
+      itemName: "Unrelated Found Item",
+      category: "Personal",
+      description: "Item",
+      color: "Green",
+      brand: "None",
+      dateFound: "2026-08-18",
+      locationFound: "Auditorium",
+      imageUrl: null,
+      keywords: ["item"],
+      status: "active",
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    await assertFails(
+      updateDoc(doc(studentA, `foundItems/${foundItemUnrelatedId}`), {
+        status: "archived",
+        updatedAt: serverTimestamp(),
+      }),
+    );
+  });
+
+  await runTestCase("FoundItem: archived -> active denied", async () => {
+    await assertFails(
+      updateDoc(foundItemArchiveFinderRef, {
+        status: "active",
+        updatedAt: serverTimestamp(),
+      }),
+    );
+  });
+
+  await runTestCase("FoundItem: active -> matched denied", async () => {
+    await assertFails(
+      updateDoc(foundItemRef, {
+        status: "matched",
+        updatedAt: serverTimestamp(),
+      }),
+    );
+  });
+
+  await runTestCase("FoundItem: Changing immutable or metadata field while archiving denied", async () => {
+    const foundItemImmutableArchiveId = `found-arc-immut-${suffix}`;
+    const foundItemImmutableArchiveRef = doc(studentB, `foundItems/${foundItemImmutableArchiveId}`);
+    await setDoc(foundItemImmutableArchiveRef, {
+      id: foundItemImmutableArchiveId,
+      finderId: studentBUid,
+      itemName: "Immutable Test Found Item",
+      category: "Personal",
+      description: "Desc",
+      color: "White",
+      brand: "Brand",
+      dateFound: "2026-08-18",
+      locationFound: "Classroom",
+      imageUrl: null,
+      keywords: ["test"],
+      status: "active",
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+
+    await assertFails(
+      updateDoc(foundItemImmutableArchiveRef, {
+        description: "Changed Description",
+        status: "archived",
+        updatedAt: serverTimestamp(),
+      }),
+    );
+    await assertFails(
+      updateDoc(foundItemImmutableArchiveRef, {
+        finderId: studentAUid,
         status: "archived",
         updatedAt: serverTimestamp(),
       }),
