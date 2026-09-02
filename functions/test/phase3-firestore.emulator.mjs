@@ -1498,12 +1498,148 @@ try {
     );
   });
 
-  await runTestCase("Claim Lifecycle: More proof required to pending denied", async () => {
+  await runTestCase("Claim Lifecycle: Admin more_proof_required to pending denied", async () => {
     await assertFails(
       updateDoc(doc(admin, `claims/${claimId}`), {
         status: "pending",
         reviewedBy: adminUid,
         reviewedAt: serverTimestamp(),
+        rejectionReason: null,
+        updatedAt: serverTimestamp(),
+      }),
+    );
+  });
+
+  // Phase 4.2C.4 Claimant Resubmission Tests
+  const resubmitClaimId = `claim-resubmit-${suffix}`;
+  await createPendingClaim(resubmitClaimId);
+  await updateDoc(doc(admin, `claims/${resubmitClaimId}`), {
+    status: "more_proof_required",
+    reviewedBy: adminUid,
+    reviewedAt: serverTimestamp(),
+    rejectionReason: null,
+    updatedAt: serverTimestamp(),
+  });
+
+  await runTestCase("Claimant: more_proof_required -> pending succeeds for claimant", async () => {
+    await assertSucceeds(
+      updateDoc(doc(studentA, `claims/${resubmitClaimId}`), {
+        status: "pending",
+        proofText: "Updated proof text with serial number",
+        proofImageUrls: ["https://example.test/img2.jpg"],
+        reviewedBy: null,
+        reviewedAt: null,
+        rejectionReason: null,
+        updatedAt: serverTimestamp(),
+      }),
+    );
+  });
+
+  await runTestCase("Claimant: cannot resubmit another user's claim", async () => {
+    const resubmitOtherId = `claim-resubmit-other-${suffix}`;
+    await createPendingClaim(resubmitOtherId);
+    await updateDoc(doc(admin, `claims/${resubmitOtherId}`), {
+      status: "more_proof_required",
+      reviewedBy: adminUid,
+      reviewedAt: serverTimestamp(),
+      rejectionReason: null,
+      updatedAt: serverTimestamp(),
+    });
+    await assertFails(
+      updateDoc(doc(studentB, `claims/${resubmitOtherId}`), {
+        status: "pending",
+        proofText: "Hacked resubmission",
+        proofImageUrls: [],
+        reviewedBy: null,
+        reviewedAt: null,
+        rejectionReason: null,
+        updatedAt: serverTimestamp(),
+      }),
+    );
+  });
+
+  await runTestCase("Claimant: cannot resubmit approved claim", async () => {
+    const resubmitApprovedId = `claim-resubmit-approved-${suffix}`;
+    await createPendingClaim(resubmitApprovedId);
+    await updateDoc(doc(admin, `claims/${resubmitApprovedId}`), {
+      status: "approved",
+      reviewedBy: adminUid,
+      reviewedAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    await assertFails(
+      updateDoc(doc(studentA, `claims/${resubmitApprovedId}`), {
+        status: "pending",
+        proofText: "Resubmit approved claim",
+        proofImageUrls: [],
+        reviewedBy: null,
+        reviewedAt: null,
+        rejectionReason: null,
+        updatedAt: serverTimestamp(),
+      }),
+    );
+  });
+
+  await runTestCase("Claimant: cannot resubmit rejected claim", async () => {
+    const resubmitRejectedId = `claim-resubmit-rejected-${suffix}`;
+    await createPendingClaim(resubmitRejectedId);
+    await updateDoc(doc(admin, `claims/${resubmitRejectedId}`), {
+      status: "rejected",
+      reviewedBy: adminUid,
+      reviewedAt: serverTimestamp(),
+      rejectionReason: "Denied.",
+      updatedAt: serverTimestamp(),
+    });
+    await assertFails(
+      updateDoc(doc(studentA, `claims/${resubmitRejectedId}`), {
+        status: "pending",
+        proofText: "Resubmit rejected claim",
+        proofImageUrls: [],
+        reviewedBy: null,
+        reviewedAt: null,
+        rejectionReason: null,
+        updatedAt: serverTimestamp(),
+      }),
+    );
+  });
+
+  await runTestCase("Claimant: Non-claimant resubmission denied", async () => {
+    const resubmitNonClaimantId = `claim-resubmit-nonclaimant-${suffix}`;
+    await createPendingClaim(resubmitNonClaimantId);
+    await updateDoc(doc(admin, `claims/${resubmitNonClaimantId}`), {
+      status: "more_proof_required",
+      reviewedBy: adminUid,
+      reviewedAt: serverTimestamp(),
+      rejectionReason: null,
+      updatedAt: serverTimestamp(),
+    });
+    await assertFails(
+      updateDoc(doc(studentC, `claims/${resubmitNonClaimantId}`), {
+        status: "pending",
+        reviewedBy: null,
+        reviewedAt: null,
+        rejectionReason: null,
+        updatedAt: serverTimestamp(),
+      }),
+    );
+  });
+
+  await runTestCase("Claimant: Changing immutable field during resubmission denied", async () => {
+    const resubmitImmutId = `claim-resubmit-immut-${suffix}`;
+    await createPendingClaim(resubmitImmutId);
+    await updateDoc(doc(admin, `claims/${resubmitImmutId}`), {
+      status: "more_proof_required",
+      reviewedBy: adminUid,
+      reviewedAt: serverTimestamp(),
+      rejectionReason: null,
+      updatedAt: serverTimestamp(),
+    });
+    await assertFails(
+      updateDoc(doc(studentA, `claims/${resubmitImmutId}`), {
+        foundItemId: "different-found-item",
+        status: "pending",
+        reviewedBy: null,
+        reviewedAt: null,
         rejectionReason: null,
         updatedAt: serverTimestamp(),
       }),
