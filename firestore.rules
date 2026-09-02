@@ -280,7 +280,11 @@ service cloud.firestore {
         && request.resource.data.updatedAt == request.time;
 
       allow get, list: if signedIn()
-        && (resource.data.claimantId == request.auth.uid || isAdmin());
+        && (
+          resource.data.claimantId == request.auth.uid
+          || isAdmin()
+          || request.auth.uid == get(/databases/$(database)/documents/foundItems/$(resource.data.foundItemId)).data.finderId
+        );
 
       allow update: if (
         (

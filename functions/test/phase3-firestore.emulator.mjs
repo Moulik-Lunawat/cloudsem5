@@ -7,8 +7,12 @@ import {
   initializeTestEnvironment,
 } from "@firebase/rules-unit-testing";
 import {
+  collection,
   doc,
   getDoc,
+  getDocs,
+  query,
+  where,
   setDoc,
   updateDoc,
   deleteDoc,
@@ -1712,6 +1716,66 @@ try {
     await assertFails(updateDoc(doc(studentA, `claims/${lifecycleClaimId}`), {
       status: "approved", reviewedBy: studentAUid, reviewedAt: serverTimestamp(), rejectionReason: null, updatedAt: serverTimestamp(),
     }));
+  });
+
+  // Phase 4.2C.5 Found-Item Finder Claim Visibility Tests
+  await runTestCase("Claim: Found item finder can read claim for their found item", async () => {
+    await assertSucceeds(getDoc(doc(studentB, `claims/${claimId}`)));
+  });
+
+  await runTestCase("Claim: Found item finder can list claims for their found item", async () => {
+    const q = query(collection(studentB, "claims"), where("foundItemId", "==", foundItemId));
+    await assertSucceeds(getDocs(q));
+  });
+
+  await runTestCase("Claim: Uninvolved student reading claim for item denied", async () => {
+    await assertFails(getDoc(doc(studentC, `claims/${claimId}`)));
+  });
+
+  await runTestCase("Claim: Finder of a different found item reading claim denied", async () => {
+    const otherFoundId = `found-other-${suffix}`;
+    await setDoc(doc(studentC, `foundItems/${otherFoundId}`), {
+      id: otherFoundId,
+      finderId: studentCUid,
+      itemName: "Other Found Bottle",
+      category: "Accessories",
+      description: "Green bottle",
+      color: "Green",
+      brand: "Hydro",
+      dateFound: "2026-08-18",
+      locationFound: "Gym",
+      imageUrl: null,
+      keywords: ["bottle"],
+      status: "active",
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+
+    const otherClaimId = `claim-other-${suffix}`;
+    await setDoc(doc(studentA, `claims/${otherClaimId}`), {
+      id: otherClaimId,
+      foundItemId: otherFoundId,
+      claimantId: studentAUid,
+      proofText: "My green bottle",
+      proofImageUrls: [],
+      status: "pending",
+      reviewedBy: null,
+      reviewedAt: null,
+      rejectionReason: null,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+
+    await assertFails(getDoc(doc(studentB, `claims/${otherClaimId}`)));
+  });
+
+  await runTestCase("Claim: Found item finder updating claim denied", async () => {
+    await assertFails(
+      updateDoc(doc(studentB, `claims/${claimId}`), {
+        proofText: "Unauthorized finder edit attempt",
+        updatedAt: serverTimestamp(),
+      }),
+    );
   });
 
   // ==========================================
