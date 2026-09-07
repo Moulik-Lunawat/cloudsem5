@@ -3,6 +3,11 @@ import { getApps } from "firebase-admin/app";
 import { HttpsError, onCall, onRequest } from "firebase-functions/v2/https";
 import { ensureUserProfile } from "./profiles.js";
 import { setAdministratorRole } from "./roles.js";
+import {
+  onLostItemCreated,
+  onFoundItemCreated,
+} from "./matchingTriggers.js";
+import { onMatchCreated } from "./notificationTriggers.js";
 
 if (getApps().length === 0) {
   initializeApp();
@@ -41,3 +46,7 @@ export const setAdministrator = onCall(async (request) => {
 
   return setAdministratorRole(uid, isAdmin);
 });
+
+export { onLostItemCreated, onFoundItemCreated, onMatchCreated };
+
+

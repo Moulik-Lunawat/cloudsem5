@@ -8,6 +8,8 @@ import {
 } from "firebase/auth";
 import { httpsCallable, type Functions } from "firebase/functions";
 
+import { auth as defaultAuth, functions as defaultFunctions } from "./firebase.js";
+
 export type AuthService = {
   readonly currentUser: User | null;
   onStateChanged(listener: (user: User | null) => void): () => void;
@@ -38,3 +40,5 @@ export function createAuthService(auth: Auth, functions: Functions): AuthService
     signOut: () => signOut(auth),
   };
 }
+
+export const authService = createAuthService(defaultAuth, defaultFunctions);

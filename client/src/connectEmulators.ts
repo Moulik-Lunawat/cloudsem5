@@ -8,16 +8,19 @@ export type EmulatorConnections = {
   functions: Functions;
 };
 
-/** Connect only when the caller explicitly enables local emulator mode. */
+let emulatorsConnected = false;
+
+/** Connect only when the caller explicitly enables local emulator mode. Idempotent. */
 export function connectLocalEmulators(
   connections: EmulatorConnections,
   enabled: boolean,
 ): void {
-  if (!enabled) {
+  if (!enabled || emulatorsConnected) {
     return;
   }
 
   connectAuthEmulator(connections.auth, "http://127.0.0.1:9099");
   connectFirestoreEmulator(connections.firestore, "127.0.0.1", 8083);
   connectFunctionsEmulator(connections.functions, "127.0.0.1", 5001);
+  emulatorsConnected = true;
 }

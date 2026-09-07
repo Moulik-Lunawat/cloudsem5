@@ -2,17 +2,23 @@
 
 ## Current phase
 
-**CURRENT PHASE: PHASE 3 — FIRESTORE DATA MODEL & SECURITY**
+**CURRENT PHASE: HANDOFF AT END OF PHASE 4.5D — PRODUCTION DEPLOYMENT**
 
 Completed:
 
 - Phase 1 — Firebase Foundation
 - Phase 2 — Authentication & Identity
 - Phase 3 — Firestore Data Model & Security
+- Phase 4.3 — Matching Engine & Event-Driven Workflows
+- Phase 4.4 — Notification Triggers
+- Phase 4.5A — Firebase Deployment Readiness Inspection
+- Phase 4.5B — Client Firebase Configuration
+- Phase 4.5C — Production Pre-Deployment Verification
+- Phase 4.5D — Production Deployment (Firestore Rules & Indexes Deployed)
 
 Next:
 
-- Phase 4 — Matching Engine & Event-Driven Workflows
+- Phase 5 — Frontend UI Development & Firebase Integration (See `PROJECT_HANDOFF.md` for full details)
 
 ## Phase 1: Firebase foundation
 
