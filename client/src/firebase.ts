@@ -5,51 +5,39 @@ import { getFunctions, type Functions } from "firebase/functions";
 import { connectLocalEmulators } from "./connectEmulators.js";
 
 function getEnvVar(key: keyof ImportMetaEnv): string | undefined {
-  try {
-    const metaEnv = new Function(
-      "return typeof import.meta !== 'undefined' ? import.meta.env : null",
-    )() as Record<string, string | undefined> | null;
-
-    if (metaEnv && typeof metaEnv[key] === "string") {
-      return metaEnv[key];
-    }
-  } catch {
-    // Environment does not support dynamic import.meta evaluation
-  }
-
-  if (
-    typeof process !== "undefined" &&
-    process.env &&
-    typeof process.env[key] === "string"
-  ) {
-    return process.env[key];
-  }
-
-  return undefined;
+  const value = import.meta.env[key];
+  return typeof value === "string" ? value : undefined;
 }
 
 const useEmulators = getEnvVar("VITE_USE_FIREBASE_EMULATORS") === "true";
 
 const apiKey =
-  getEnvVar("VITE_FIREBASE_API_KEY") || (useEmulators ? "demo-api-key" : "");
+  getEnvVar("VITE_FIREBASE_API_KEY") ||
+  (useEmulators ? "demo-api-key" : "");
+
 const authDomain =
   getEnvVar("VITE_FIREBASE_AUTH_DOMAIN") ||
   (useEmulators ? "demo-project.firebaseapp.com" : "");
+
 const projectId =
   getEnvVar("VITE_FIREBASE_PROJECT_ID") ||
   (useEmulators ? "lost-and-found-b2b5c" : "");
+
 const storageBucket =
   getEnvVar("VITE_FIREBASE_STORAGE_BUCKET") ||
   (useEmulators ? "demo-project.firebasestorage.app" : "");
+
 const messagingSenderId =
   getEnvVar("VITE_FIREBASE_MESSAGING_SENDER_ID") ||
   (useEmulators ? "1234567890" : "");
+
 const appId =
   getEnvVar("VITE_FIREBASE_APP_ID") ||
   (useEmulators ? "1:1234567890:web:123456" : "");
 
 if (!useEmulators) {
   const missingVars: string[] = [];
+
   if (!apiKey) missingVars.push("VITE_FIREBASE_API_KEY");
   if (!authDomain) missingVars.push("VITE_FIREBASE_AUTH_DOMAIN");
   if (!projectId) missingVars.push("VITE_FIREBASE_PROJECT_ID");
@@ -80,5 +68,7 @@ export const auth: Auth = getAuth(app);
 export const db: Firestore = getFirestore(app);
 export const functions: Functions = getFunctions(app);
 
-// Connect emulators only if explicitly enabled
-connectLocalEmulators({ auth, firestore: db, functions }, useEmulators);
+connectLocalEmulators(
+  { auth, firestore: db, functions },
+  useEmulators,
+);

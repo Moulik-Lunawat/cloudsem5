@@ -22,3 +22,14 @@ serviceAccountKey.json
 .idea/
 .DS_Store
 Thumbs.db
+
+# Client dependencies and build output
+client/node_modules/
+client/dist/
+client/.tsbuildinfo
+
+# Local Firebase Emulator exported data
+emulator-data/
+
+# TypeScript build info
+*.tsbuildinfo
