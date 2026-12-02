@@ -23,7 +23,7 @@ export const onClaimReviewNeeded = onDocumentWritten("claims/{claimId}", async e
       token = page.pageToken;
     } while (token);
   }
-  recipients.delete(after.claimantId);
+  if (typeof after.claimantId === "string") recipients.delete(after.claimantId);
   for (const uid of recipients) {
     const id = `review_${createHash("sha256").update(JSON.stringify([event.id, uid])).digest("hex")}`;
     const ref = db.doc(`notifications/${id}`);
@@ -33,7 +33,7 @@ export const onClaimReviewNeeded = onDocumentWritten("claims/{claimId}", async e
       if (!current || current.status !== "pending" || Boolean(current.dispute) !== Boolean(after.dispute)) return;
       tx.create(ref, { id, recipientId: uid, type: "CLAIM_REVIEW_REQUIRED", title: "Ownership review needed",
         message: after.dispute ? "A disputed claim needs administrator review." : "A student submitted ownership evidence for review.",
-        relatedClaimId: event.params.claimId, relatedItemId: after.foundItemId, relatedMatchId: after.matchId ?? null,
+        relatedClaimId: event.params.claimId, relatedItemId: after.foundItemId ?? null, relatedMatchId: after.matchId ?? null,
         read: false, createdAt: FieldValue.serverTimestamp() });
     });
   }
