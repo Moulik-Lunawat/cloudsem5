@@ -19,7 +19,7 @@ export function connectLocalEmulators(
     return;
   }
 
-  connectAuthEmulator(connections.auth, "http://127.0.0.1:9099");
+  connectAuthEmulator(connections.auth, "http://127.0.0.1:9099", { disableWarnings: true });
   connectFirestoreEmulator(connections.firestore, "127.0.0.1", 8083);
   connectFunctionsEmulator(connections.functions, "127.0.0.1", 5001);
   emulatorsConnected = true;

@@ -237,7 +237,7 @@ service cloud.firestore {
           || request.auth.uid == get(/databases/$(database)/documents/foundItems/$(resource.data.foundItemId)).data.finderId);
 
       allow create: if isAdmin()
-        && request.resource.data.keys().hasOnly(["id", "lostItemId", "foundItemId", "score", "matchingFactors", "status", "createdAt", "updatedAt"])
+        && request.resource.data.keys().hasOnly(["id", "lostItemId", "foundItemId", "score", "matchingFactors", "imageMatch", "status", "createdAt", "updatedAt"])
         && request.resource.data.keys().hasAll(["id", "lostItemId", "foundItemId", "score", "matchingFactors", "status", "createdAt", "updatedAt"])
         && request.resource.data.id == matchId
         && request.resource.data.lostItemId is string && request.resource.data.lostItemId.size() > 0
@@ -249,6 +249,7 @@ service cloud.firestore {
         && request.resource.data.matchingFactors.category is number
         && request.resource.data.matchingFactors.keywords is number
         && request.resource.data.matchingFactors.location is number
+        && (!("imageMatch" in request.resource.data) || request.resource.data.imageMatch in ["same", "different", "unavailable"])
         && request.resource.data.status == "pending"
         && request.resource.data.createdAt == request.time
         && request.resource.data.updatedAt == request.time;

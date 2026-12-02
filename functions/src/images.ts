@@ -1,5 +1,5 @@
 import { FieldValue, getFirestore } from "firebase-admin/firestore";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { defineSecret, defineString } from "firebase-functions/params";
 import { HttpsError, onCall } from "firebase-functions/v2/https";
 
@@ -31,7 +31,8 @@ export const uploadReportImage = onCall({ secrets: [key, secret], timeoutSeconds
     throw new HttpsError("failed-precondition", "Photo uploads are not configured yet. You can submit your report without a photo.");
   }
   const uploadId = randomUUID(), publicId = `college-reports/${uploadId}`;
-  const asset = await reserveImageUpload(request.auth.uid, publicId, name);
+  const sha256 = createHash("sha256").update(bytes).digest("hex");
+  const asset = await reserveImageUpload(request.auth.uid, publicId, name, sha256);
   try {
     const result = await uploadImageToProvider(bytes, mime, name, key.value(), secret.value(), publicId);
     await asset.update({ imageUrl: result.imageUrl, status: "ready", updatedAt: FieldValue.serverTimestamp() });
@@ -74,14 +75,20 @@ export async function uploadImageToProvider(bytes: Buffer, mime: string, name: s
   }
 }
 
-export async function reserveImageUpload(uid: string, publicId: string, name: string) {
+export function assetIdFromImageUrl(url: unknown): string | null {
+  if (typeof url !== "string") return null;
+  const match = /\/college-reports\/([a-f0-9-]{36})(?:\.[a-z0-9]+)?(?:[?#]|$)/i.exec(url.trim());
+  return match ? match[1]!.toLowerCase() : null;
+}
+
+export async function reserveImageUpload(uid: string, publicId: string, name: string, sha256?: string) {
   const db = getFirestore(), asset = db.doc(`imageAssets/${publicId.split("/").at(-1)!}`);
   await db.runTransaction(async tx => {
     if ((await tx.get(db.doc("mediaMaintenance/current"))).get("locked") === true) throw new HttpsError("unavailable", "Photo maintenance is in progress.");
     const ref = db.doc(`uploadLimits/${uid}`), previous = await tx.get(ref);
     const next = nextUploadLimit(previous.data(), Date.now());
     tx.set(ref, next);
-    tx.create(asset, { ownerId: uid, publicId, cloud: name, status: "uploading", createdAt: FieldValue.serverTimestamp() });
+    tx.create(asset, { ownerId: uid, publicId, cloud: name, ...(sha256 ? { sha256 } : {}), status: "uploading", createdAt: FieldValue.serverTimestamp() });
   });
   return asset;
 }

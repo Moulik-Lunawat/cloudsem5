@@ -594,6 +594,56 @@ try {
     const snap = await getDoc(doc(studentDb, `matches/${matchId}`));
     assert.equal(snap.data().status, "rejected"); assert.equal(snap.data().score, 0);
   });
+  await runTestCase("TEST 14: Same image sha256 across distinct imageUrls sets imageMatch='same' and adds +20 score", async () => {
+    const lostId = `img-lost-${suffix}`;
+    const foundId = `img-found-${suffix}`;
+    const matchId = `match_${lostId}_${foundId}`;
+    const assetA = randomUUID();
+    const assetB = randomUUID();
+    const sharedHash = "deadbeef".repeat(8);
+    await environment.withSecurityRulesDisabled(async (context) => {
+      const db = context.firestore();
+      await db.doc(`imageAssets/${assetA}`).set({ sha256: sharedHash });
+      await db.doc(`imageAssets/${assetB}`).set({ sha256: sharedHash });
+    });
+    await setDoc(doc(finderDb, `foundItems/${foundId}`), {
+      id: foundId,
+      finderId: finderUid,
+      itemName: "Unlabeled Item",
+      category: "Electronics",
+      description: "Found in hall",
+      color: "Black",
+      brand: "",
+      dateFound: "2026-08-26",
+      locationFound: "North Hall",
+      imageUrl: `https://res.cloudinary.com/demo/image/upload/v1/college-reports/${assetB}.jpg`,
+      keywords: ["gamma", "delta"],
+      status: "active",
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    await setDoc(doc(studentDb, `lostItems/${lostId}`), {
+      id: lostId,
+      ownerId: studentUid,
+      itemName: "Lost Device",
+      category: "Electronics",
+      description: "Lost on campus",
+      color: "Silver",
+      brand: "",
+      dateLost: "2026-08-26",
+      locationLost: "South Wing",
+      imageUrl: `https://res.cloudinary.com/demo/image/upload/v1/college-reports/${assetA}.jpg`,
+      keywords: ["alpha", "beta"],
+      status: "active",
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    const matchSnap = await waitForMatchDoc(matchId);
+    assert.ok(matchSnap !== null, "Match document should be created when same image sha256 + category reaches 50");
+    const data = matchSnap.data();
+    assert.equal(data.imageMatch, "same");
+    assert.equal(data.score, 50);
+  });
 } finally {
   console.log(`\n--- TRIGGER INTEGRATION RESULTS: ${passedTests}/${totalTests} PASSED ---`);
   await environment.cleanup();

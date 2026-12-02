@@ -408,6 +408,12 @@ export default function MatchesPage() {
                                             <Sparkles size={15} />
                                             Match score:
                                             <strong>{match.score}</strong>
+                                            {match.imageMatch === "same" && (
+                                                <span className="badge badge-approved">Same image</span>
+                                            )}
+                                            {match.imageMatch === "different" && (
+                                                <span className="badge badge-pending">Different photos</span>
+                                            )}
                                         </div>
 
                                         <div className="match-card-actions">
@@ -468,6 +474,12 @@ export default function MatchesPage() {
                             <Sparkles size={17} />
                             Match score:{" "}
                             <strong>{selectedMatch.match.score}</strong>
+                            {selectedMatch.match.imageMatch === "same" && (
+                                <span className="badge badge-approved">Same image</span>
+                            )}
+                            {selectedMatch.match.imageMatch === "different" && (
+                                <span className="badge badge-pending">Different photos</span>
+                            )}
                         </div>
 
                         <div className="match-detail-columns">

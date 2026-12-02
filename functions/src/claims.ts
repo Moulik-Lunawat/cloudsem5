@@ -2,7 +2,16 @@ import { createHash } from "node:crypto";
 import { FieldValue, getFirestore, type Transaction } from "firebase-admin/firestore";
 import { HttpsError, onCall } from "firebase-functions/v2/https";
 import { currentAdministrator, administratorAccess } from "./adminAuthorization.js";
+import { assetIdFromImageUrl } from "./images.js";
 import { scoreReports } from "./reportMatching.js";
+
+async function readImageSha256(tx: Transaction, imageUrl: unknown): Promise<string | null> {
+  const assetId = assetIdFromImageUrl(imageUrl);
+  if (!assetId) return null;
+  const snap = await tx.get(getFirestore().collection("imageAssets").doc(assetId));
+  const sha256 = snap.get("sha256");
+  return typeof sha256 === "string" && sha256.length > 0 ? sha256 : null;
+}
 
 function text(value: unknown, name: string, max = 10000): string {
   if (typeof value !== "string" || !value.trim() || value.length > max) {
@@ -55,9 +64,13 @@ export const submitClaim = onCall(async (request) => {
     }
     const lost = await tx.get(db.collection("lostItems").doc(match.get("lostItemId")));
     const found = await tx.get(db.collection("foundItems").doc(foundItemId));
+    const [lostImageSha256, foundImageSha256] =
+      lost.get("imageUrl") && found.get("imageUrl")
+        ? await Promise.all([readImageSha256(tx, lost.get("imageUrl")), readImageSha256(tx, found.get("imageUrl"))])
+        : [null, null];
     if (!lost.exists || lost.get("ownerId") !== uid || !found.exists ||
         !eligible(lost.get("status")) || !eligible(found.get("status")) ||
-        scoreReports(lost.data()!, found.data()!).score < 50) {
+        scoreReports(lost.data()!, found.data()!, { lostImageSha256, foundImageSha256 }).score < 50) {
       throw new HttpsError("failed-precondition", "Both reports must be available and the lost report must belong to you.");
     }
     const timestamp = FieldValue.serverTimestamp();
@@ -137,9 +150,13 @@ export const reviewItemClaim = onCall(async (request) => {
       const foundRef = db.collection("foundItems").doc(claim.foundItemId);
       const lost = await tx.get(lostRef);
       const found = await tx.get(foundRef);
+      const [lostImageSha256, foundImageSha256] =
+        lost.get("imageUrl") && found.get("imageUrl")
+          ? await Promise.all([readImageSha256(tx, lost.get("imageUrl")), readImageSha256(tx, found.get("imageUrl"))])
+          : [null, null];
       if (!lost.exists || lost.get("ownerId") !== claim.claimantId || !found.exists ||
           !eligible(lost.get("status")) || !eligible(found.get("status")) ||
-          scoreReports(lost.data()!, found.data()!).score < 50) {
+          scoreReports(lost.data()!, found.data()!, { lostImageSha256, foundImageSha256 }).score < 50) {
         throw new HttpsError("failed-precondition", "An item is already reserved or unavailable, or the lost report belongs to another student.");
       }
       tx.set(db.doc(`conversations/${claimId}`), {

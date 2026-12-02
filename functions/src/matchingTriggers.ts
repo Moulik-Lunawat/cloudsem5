@@ -1,7 +1,16 @@
-import { FieldValue, getFirestore, type DocumentData } from "firebase-admin/firestore";
+import { FieldValue, getFirestore, type DocumentData, type Transaction } from "firebase-admin/firestore";
 import { onDocumentCreated, onDocumentUpdated } from "firebase-functions/v2/firestore";
+import { assetIdFromImageUrl } from "./images.js";
 import { scoreReports } from "./reportMatching.js";
 export { scoreReports } from "./reportMatching.js";
+
+async function readImageSha256(tx: Transaction, imageUrl: unknown): Promise<string | null> {
+  const assetId = assetIdFromImageUrl(imageUrl);
+  if (!assetId) return null;
+  const snap = await tx.get(getFirestore().collection("imageAssets").doc(assetId));
+  const sha256 = snap.get("sha256");
+  return typeof sha256 === "string" && sha256.length > 0 ? sha256 : null;
+}
 
 /** Read current reports inside the transaction, never stale trigger event data. */
 export async function reconcileMatch(lostItemId: string, foundItemId: string, existingId?: string): Promise<void> {
@@ -17,7 +26,11 @@ export async function reconcileMatch(lostItemId: string, foundItemId: string, ex
     if (existing?.status === "verified" || existing?.status === "resolved") return;
     const lost = lostSnap.data();
     const found = foundSnap.data();
-    const result = scoreReports(lost ?? {}, found ?? {});
+    const [lostImageSha256, foundImageSha256] =
+      lost?.imageUrl && found?.imageUrl
+        ? await Promise.all([readImageSha256(tx, lost.imageUrl), readImageSha256(tx, found.imageUrl)])
+        : [null, null];
+    const result = scoreReports(lost ?? {}, found ?? {}, { lostImageSha256, foundImageSha256 });
     const available = lost?.status === "active" && found?.status === "active";
     const status = available && result.score >= 50 ? "pending" : "rejected";
     if (!existing) {
@@ -25,6 +38,7 @@ export async function reconcileMatch(lostItemId: string, foundItemId: string, ex
       tx.create(ref, { id: matchId, lostItemId, foundItemId, ...result, status,
         createdAt: FieldValue.serverTimestamp(), updatedAt: FieldValue.serverTimestamp() });
     } else if (existing.status !== status || existing.score !== result.score ||
+      existing.imageMatch !== result.imageMatch ||
       JSON.stringify(existing.matchingFactors) !== JSON.stringify(result.matchingFactors)) {
       tx.update(ref, { ...result, status, updatedAt: FieldValue.serverTimestamp() });
     }
@@ -51,10 +65,13 @@ async function reconcileReport(kind: "lost" | "found", itemId: string): Promise<
     const active = await db.collection(otherCollection).where("status", "==", "active").get();
     for (const item of active.docs) {
       if (alreadyMatched.has(item.id)) continue;
-      const pair = kind === "lost"
-        ? scoreReports(currentData, item.data())
-        : scoreReports(item.data(), currentData);
-      if (pair.score >= 50) candidates.add(item.id);
+      const otherData = item.data();
+      const lostData = kind === "lost" ? currentData : otherData;
+      const foundData = kind === "lost" ? otherData : currentData;
+      const pair = scoreReports(lostData, foundData);
+      const bothHavePhotos = typeof lostData.imageUrl === "string" && lostData.imageUrl.trim().length > 0 &&
+        typeof foundData.imageUrl === "string" && foundData.imageUrl.trim().length > 0;
+      if (pair.score >= 50 || bothHavePhotos) candidates.add(item.id);
     }
   }
   for (const otherId of candidates) {
@@ -63,7 +80,7 @@ async function reconcileReport(kind: "lost" | "found", itemId: string): Promise<
 }
 
 function matchingChanged(before: DocumentData, after: DocumentData, location: string) {
-  return ["dateLost", "dateFound", "itemName", "brand", "color", "category", "keywords", location, "status"].some((key) =>
+  return ["dateLost", "dateFound", "itemName", "brand", "color", "category", "keywords", "imageUrl", location, "status"].some((key) =>
     JSON.stringify(before[key]) !== JSON.stringify(after[key]));
 }
 
