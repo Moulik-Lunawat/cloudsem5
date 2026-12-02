@@ -15,7 +15,7 @@ type AuthContextValue = {
   loading: boolean;
   error: string | null;
   retryProfile: () => void;
-  signIn: () => Promise<User>;
+  signIn: () => Promise<User | null>;
   signOut: () => Promise<void>;
 };
 
@@ -34,6 +34,13 @@ export function AuthProvider({ children }: AuthProviderProps) {
   useEffect(() => {
     let active = true;
     let revision = 0;
+    void authService.completeRedirectSignIn().catch((cause: unknown) => {
+      console.error("Unable to complete redirected sign-in.", cause);
+      if (active) {
+        setError("We couldn't complete Google sign-in. Please retry or sign out.");
+        setLoading(false);
+      }
+    });
     const unsubscribe = authService.onStateChanged((nextUser) => {
       const currentRevision = ++revision;
       setUser(null);
