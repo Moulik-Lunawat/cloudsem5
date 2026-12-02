@@ -14,14 +14,18 @@ export async function setAdministratorRole(uid: string, isAdmin: boolean, actorI
   const target = await auth.getUser(uid);
   if (isAdmin && target.disabled) throw new HttpsError("failed-precondition", "A disabled account cannot become an administrator.");
   const operationId = randomUUID(), lock = db.doc("roleOperations/current"), access = db.doc(`adminAccess/${uid}`);
+  let previousAccess: FirebaseFirestore.DocumentData | null = null;
   await db.runTransaction(async tx => {
     const authorized = await administratorAccess(tx, actorId, current);
     const operation = await tx.get(lock);
+    const accessSnap = await tx.get(access);
     if (!authorized) throw new HttpsError("permission-denied", "Current administrator access is required.");
     if (operation.get("pending")) throw new HttpsError("aborted", "Another role change is pending. An interrupted operation requires operator reconciliation.");
+    previousAccess = accessSnap.exists ? (accessSnap.data() ?? null) : null;
     tx.set(lock, { operationId, pending: true, actorId, uid, isAdmin, createdAt: FieldValue.serverTimestamp() });
     tx.set(access, { active: false, operationId, updatedAt: FieldValue.serverTimestamp() });
   });
+  let authMutationStarted = false;
   try {
     if (!isAdmin) {
       let pageToken: string | undefined, others = 0;
@@ -40,6 +44,7 @@ export async function setAdministratorRole(uid: string, isAdmin: boolean, actorI
     const latest = await auth.getUser(uid);
     const claims = { ...(latest.customClaims ?? {}) };
     if (isAdmin) claims.admin = true; else delete claims.admin;
+    authMutationStarted = true;
     await auth.setCustomUserClaims(uid, claims);
     if (!isAdmin) await auth.revokeRefreshTokens(uid);
     return await db.runTransaction(async tx => {
@@ -55,7 +60,17 @@ export async function setAdministratorRole(uid: string, isAdmin: boolean, actorI
       return { profileUpdated: snapshot.exists };
     });
   } catch (error) {
-    await lock.update({ error: "Interrupted: reconcile Auth and adminAccess before clearing pending.", failedAt: FieldValue.serverTimestamp() });
+    if (!authMutationStarted) {
+      await db.runTransaction(async tx => {
+        const operation = await tx.get(lock);
+        if (operation.get("operationId") !== operationId) return;
+        if (previousAccess) tx.set(access, previousAccess);
+        else tx.delete(access);
+        tx.update(lock, { pending: false, abortedAt: FieldValue.serverTimestamp(), error: "Aborted before Auth update." });
+      });
+    } else {
+      await lock.update({ error: "Interrupted: reconcile Auth and adminAccess before clearing pending.", failedAt: FieldValue.serverTimestamp() });
+    }
     throw error;
   }
 }

@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { initializeTestEnvironment, assertFails, assertSucceeds } from '@firebase/rules-unit-testing';
-import { setDoc, doc, serverTimestamp } from 'firebase/firestore';
+import { setDoc, updateDoc, doc, serverTimestamp } from 'firebase/firestore';
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
 import { initializeApp } from 'firebase-admin/app';
@@ -18,10 +18,19 @@ assert.equal(uploads.find(r=>r.status==='rejected').reason.code,'resource-exhaus
 const environment=await initializeTestEnvironment({projectId,firestore:{host:'127.0.0.1',port:8083,rules:await readFile(new URL('../../firestore.rules',import.meta.url),'utf8')}});
 const client=environment.authenticatedContext(uid).firestore(), reportId=randomUUID();
 const report={id:reportId,ownerId:uid,itemName:'Maintenance test',category:'Other',description:'',brand:'',color:'',dateLost:'2026-12-02',locationLost:'Library',imageUrl:null,keywords:[],status:'active',createdAt:serverTimestamp(),updatedAt:serverTimestamp()};
+const claimMaintenanceId = randomUUID(), foundMaintenanceId = randomUUID();
+await db.doc(`foundItems/${foundMaintenanceId}`).set({ id: foundMaintenanceId, finderId: randomUUID(), status: 'active' });
+await db.doc(`claims/${claimMaintenanceId}`).set({ id: claimMaintenanceId, claimantId: uid, foundItemId: foundMaintenanceId, proofText: 'old proof', proofImageUrls: [], status: 'more_proof_required', reviewedBy: null, reviewedAt: null, rejectionReason: null, createdAt: new Date(), updatedAt: new Date() });
 await db.doc('mediaMaintenance/current').set({locked:true});
-try { await assert.rejects(reserveImageUpload(randomUUID(),publicId(),'mock-cloud'),{code:'unavailable'}); await assertFails(setDoc(doc(client,`lostItems/${reportId}`),report)); }
+try {
+  await assert.rejects(reserveImageUpload(randomUUID(),publicId(),'mock-cloud'),{code:'unavailable'});
+  await assertFails(setDoc(doc(client,`lostItems/${reportId}`),report));
+  await assertFails(updateDoc(doc(client,`claims/${claimMaintenanceId}`),{status:'pending',proofText:'new proof',proofImageUrls:['https://res.cloudinary.com/demo/image/upload/x.png'],reviewedBy:null,reviewedAt:null,rejectionReason:null,updatedAt:serverTimestamp()}));
+}
 finally { await db.doc('mediaMaintenance/current').set({locked:false}); }
-await assertSucceeds(setDoc(doc(client,`lostItems/${reportId}`),report));await environment.cleanup();
+await assertSucceeds(setDoc(doc(client,`lostItems/${reportId}`),report));
+await assertSucceeds(updateDoc(doc(client,`claims/${claimMaintenanceId}`),{status:'pending',proofText:'new proof',proofImageUrls:['https://res.cloudinary.com/demo/image/upload/x.png'],reviewedBy:null,reviewedAt:null,rejectionReason:null,updatedAt:serverTimestamp()}));
+await environment.cleanup();
 const finderId=randomUUID(), claimantId=randomUUID(), claimId=randomUUID();
 const after={status:'pending',reviewMode:'finder',finderId,claimantId,foundItemId:randomUUID()};
 const event={id:randomUUID(),params:{claimId},data:{before:{data:()=>undefined},after:{data:()=>after}}};
@@ -42,4 +51,9 @@ const lateId=randomUUID();
 await onClaimReviewNeeded.run({...event,id:lateId,data:{before:{data:()=>undefined},after:{data:()=>disputed}}});
 const lateNote=`review_${createHash('sha256').update(JSON.stringify([lateId,admin.uid])).digest('hex')}`;
 assert.equal((await db.doc(`notifications/${lateNote}`).get()).exists,false);
-console.log('Completion integration: 10 assertions passed (upload race, maintenance, notification replay and recipients); no provider calls.');
+const partialClaimId=randomUUID(), partialEventId=randomUUID(), partialClaim={status:'pending',reviewMode:'admin',claimantId};
+await db.doc(`claims/${partialClaimId}`).set(partialClaim);
+await onClaimReviewNeeded.run({id:partialEventId,params:{claimId:partialClaimId},data:{before:{data:()=>undefined},after:{data:()=>partialClaim}}});
+const partialNoteId=`review_${createHash('sha256').update(JSON.stringify([partialEventId,admin.uid])).digest('hex')}`;
+assert.equal((await db.doc(`notifications/${partialNoteId}`).get()).get('relatedItemId'),null);
+console.log('Completion integration: 13 assertions passed (upload race, maintenance, notification replay, partial-claim safety and recipients); no provider calls.');

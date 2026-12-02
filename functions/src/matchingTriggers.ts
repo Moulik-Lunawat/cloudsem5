@@ -46,9 +46,16 @@ async function reconcileReport(kind: "lost" | "found", itemId: string): Promise<
     alreadyMatched.add(otherId);
     await reconcileMatch(kind === "lost" ? itemId : otherId, kind === "lost" ? otherId : itemId, match.id);
   }
-  if (current.get("status") === "active") {
+  const currentData = current.data();
+  if (currentData?.status === "active") {
     const active = await db.collection(otherCollection).where("status", "==", "active").get();
-    active.docs.forEach((item) => { if (!alreadyMatched.has(item.id)) candidates.add(item.id); });
+    for (const item of active.docs) {
+      if (alreadyMatched.has(item.id)) continue;
+      const pair = kind === "lost"
+        ? scoreReports(currentData, item.data())
+        : scoreReports(item.data(), currentData);
+      if (pair.score >= 50) candidates.add(item.id);
+    }
   }
   for (const otherId of candidates) {
     await reconcileMatch(kind === "lost" ? itemId : otherId, kind === "lost" ? otherId : itemId);

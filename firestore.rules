@@ -277,6 +277,7 @@ service cloud.firestore {
 
       allow update: if ( (
           signedIn()
+          && mediaWritable()
           && resource.data.claimantId == request.auth.uid
           && request.resource.data.keys().hasOnly(["reviewMode", "finderId", "dispute", "id", "matchId", "foundItemId", "claimantId", "proofText", "proofImageUrls", "status", "reviewedBy", "reviewedAt", "rejectionReason", "createdAt", "updatedAt"])
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(["status", "proofText", "proofImageUrls", "reviewedBy", "reviewedAt", "rejectionReason", "updatedAt"])
