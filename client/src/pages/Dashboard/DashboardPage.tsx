@@ -1,3 +1,4 @@
+import { isActionableMatch, isActiveClaim } from "../../services/reportPresentation.js";
 import {
   ArrowRight,
   Bell,
@@ -160,6 +161,8 @@ export default function DashboardPage() {
 
   const [activities, setActivities] = useState<ActivityItem[]>([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
 
   const name =
     user?.displayName?.trim() ||
@@ -186,6 +189,7 @@ export default function DashboardPage() {
       }
 
       setLoading(true);
+      setError(null);
 
       try {
         const [
@@ -224,7 +228,7 @@ export default function DashboardPage() {
         }
 
         const activeClaims = claims.filter(
-          (claim) => claim.status !== "rejected",
+          (claim) => isActiveClaim(claim, uniqueMatches),
         ).length;
 
         const activityItems: ActivityItem[] = [];
@@ -299,7 +303,7 @@ export default function DashboardPage() {
           setStats({
             lost: lostItems.length,
             found: foundItems.length,
-            matches: uniqueMatches.size,
+            matches: [...uniqueMatches.values()].filter(isActionableMatch).length,
             activeClaims,
           });
 
@@ -309,6 +313,7 @@ export default function DashboardPage() {
         console.error("Unable to load dashboard data.", error);
 
         if (active) {
+          setError("Unable to load your dashboard. Please try again.");
           setStats({
             lost: 0,
             found: 0,
@@ -330,7 +335,7 @@ export default function DashboardPage() {
     return () => {
       active = false;
     };
-  }, [user]);
+  }, [user, attempt]);
 
   return (
     <div className="dashboard-page">
@@ -349,6 +354,15 @@ export default function DashboardPage() {
         </div>
       </section>
 
+      {error && (
+        <div className="page-error" role="alert">
+          <p>{error}</p>
+          <button type="button" className="secondary-button" onClick={() => setAttempt((value) => value + 1)}>
+            Retry dashboard
+          </button>
+        </div>
+      )}
+
       <section className="dashboard-stats">
         <article className="stat-card">
           <div className="stat-icon">
@@ -357,7 +371,7 @@ export default function DashboardPage() {
 
           <div>
             <span>My lost reports</span>
-            <strong>{loading ? "—" : stats.lost}</strong>
+            <strong>{loading || error ? "—" : stats.lost}</strong>
           </div>
         </article>
 
@@ -368,7 +382,7 @@ export default function DashboardPage() {
 
           <div>
             <span>My found reports</span>
-            <strong>{loading ? "—" : stats.found}</strong>
+            <strong>{loading || error ? "—" : stats.found}</strong>
           </div>
         </article>
 
@@ -379,7 +393,7 @@ export default function DashboardPage() {
 
           <div>
             <span>Potential matches</span>
-            <strong>{loading ? "—" : stats.matches}</strong>
+            <strong>{loading || error ? "—" : stats.matches}</strong>
           </div>
         </article>
 
@@ -390,7 +404,7 @@ export default function DashboardPage() {
 
           <div>
             <span>Active claims</span>
-            <strong>{loading ? "—" : stats.activeClaims}</strong>
+            <strong>{loading || error ? "—" : stats.activeClaims}</strong>
           </div>
         </article>
       </section>
@@ -470,6 +484,8 @@ export default function DashboardPage() {
 
             <p>Checking your latest reports, claims, matches, and updates.</p>
           </div>
+        ) : error ? (
+          <p>Recent activity is unavailable until the dashboard loads successfully.</p>
         ) : activities.length === 0 ? (
           <div className="dashboard-activity-empty">
             <div className="dashboard-empty-icon">

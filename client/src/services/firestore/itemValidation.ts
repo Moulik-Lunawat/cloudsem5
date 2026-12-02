@@ -75,6 +75,8 @@ export function validateCreateLostItem(input: unknown): asserts input is CreateL
     fail("Lost item input must be an object.");
   }
   validateItemFields(input as Record<string, unknown>, "dateLost", "locationLost");
+  const mode = (input as Record<string, unknown>).reviewMode;
+  if (mode !== undefined && mode !== "admin" && mode !== "finder") fail("Choose administrator or finder verification.");
 }
 
 export function validateCreateFoundItem(input: unknown): asserts input is CreateFoundItemInput {

@@ -60,6 +60,8 @@ export const onMatchCreated = onDocumentCreated(
         ? foundData.finderId
         : null;
 
+    if (ownerId && ownerId === finderId) return;
+
     const rawRecipients = [ownerId, finderId].filter(
       (id): id is string => id !== null,
     );
@@ -75,7 +77,7 @@ export const onMatchCreated = onDocumentCreated(
           recipientId,
           type: "MATCH_FOUND",
           title: "Potential Match Found",
-          message: `A potential match (score: ${score}%) was found for your item.`,
+          message: `A potential match (similarity score: ${score}/100) was found for your item.`,
           relatedItemId: null,
           relatedMatchId: matchId,
           relatedClaimId: null,

@@ -153,7 +153,7 @@ export default function MatchesPage() {
                 }
             }
 
-            setMatches(results);
+            setMatches(results.sort((a, b) => b.match.score - a.match.score));
         } catch (err) {
             console.error(err);
             setError("Unable to load your potential matches.");
@@ -258,6 +258,7 @@ export default function MatchesPage() {
 
             await createClaim(db, auth, {
                 foundItemId: selectedMatch.foundItem.id,
+        matchId: selectedMatch.match.id,
                 proofText: proofText.trim(),
                 proofImageUrls: [],
             });
@@ -294,7 +295,7 @@ export default function MatchesPage() {
             setProofText("");
         } catch (err) {
             console.error(err);
-            setClaimError("Unable to submit your claim.");
+            setClaimError(err instanceof Error ? err.message : "Unable to submit your claim.");
         } finally {
             setSubmittingClaim(false);
         }
@@ -586,6 +587,12 @@ export default function MatchesPage() {
                                     </p>
                                 </div>
                             </div>
+                        ) : selectedMatch.lostItem?.ownerId !== auth.currentUser?.uid ||
+                              selectedMatch.foundItem?.finderId === auth.currentUser?.uid ||
+                            selectedMatch.match.status !== "pending" ||
+                            !["active", "matched"].includes(selectedMatch.lostItem?.status ?? "") ||
+                            !["active", "matched"].includes(selectedMatch.foundItem?.status ?? "") ? (
+                            <p>This match is not available for you to claim.</p>
                         ) : !showClaimForm ? (
                             <div className="form-actions">
                                 <button
@@ -627,7 +634,7 @@ export default function MatchesPage() {
                                     onChange={(event) =>
                                         setProofText(event.target.value)
                                     }
-                                    placeholder="Describe identifying details, where you lost it, unique marks, contents, or anything else that can help verify ownership..."
+                                    placeholder="Provide independent ownership evidence: a receipt, serial number (last few characters only), or a detail not visible in the public report. Do not include passwords or full ID numbers."
                                 />
 
                                 {claimError && (

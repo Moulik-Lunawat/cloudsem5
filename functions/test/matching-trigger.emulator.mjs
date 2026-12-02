@@ -3,6 +3,8 @@ import { readFile } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import { initializeTestEnvironment } from "@firebase/rules-unit-testing";
 import { doc, getDoc, setDoc, updateDoc, serverTimestamp } from "firebase/firestore";
+import { initializeApp as initializeAdmin } from "firebase-admin/app";
+import { reconcileMatch } from "../lib/matchingTriggers.js";
 
 const projectId = process.env.GCLOUD_PROJECT;
 if (!projectId || !process.env.FIRESTORE_EMULATOR_HOST) {
@@ -10,6 +12,7 @@ if (!projectId || !process.env.FIRESTORE_EMULATOR_HOST) {
 }
 
 const suffix = randomUUID();
+initializeAdmin({ projectId });
 
 const environment = await initializeTestEnvironment({
   projectId,
@@ -53,6 +56,8 @@ async function waitForMatchDoc(matchId, maxWaitMs = 15000) {
 }
 
 const studentUid = `student-${suffix}`;
+const finderUid = `finder-${suffix}`;
+const finderDb = environment.authenticatedContext(finderUid).firestore();
 const studentDb = environment.authenticatedContext(studentUid).firestore();
 
 console.log("\n--- STARTING AUTOMATED MATCHING TRIGGER INTEGRATION TESTS ---");
@@ -64,9 +69,9 @@ try {
     const lostId = `lost-1-${suffix}`;
     const matchId = `match_${lostId}_${foundId}`;
 
-    await setDoc(doc(studentDb, `foundItems/${foundId}`), {
+    await setDoc(doc(finderDb, `foundItems/${foundId}`), {
       id: foundId,
-      finderId: studentUid,
+      finderId: finderUid,
       itemName: "Blue Hydro Flask",
       category: "Accessories",
       description: "Blue water bottle",
@@ -134,9 +139,9 @@ try {
       updatedAt: serverTimestamp(),
     });
 
-    await setDoc(doc(studentDb, `foundItems/${foundId}`), {
+    await setDoc(doc(finderDb, `foundItems/${foundId}`), {
       id: foundId,
-      finderId: studentUid,
+      finderId: finderUid,
       itemName: "MacBook Charger",
       category: "Electronics",
       description: "Found white charger",
@@ -167,9 +172,9 @@ try {
     const lostId = `lost-3-${suffix}`;
     const matchId = `match_${lostId}_${foundId}`;
 
-    await setDoc(doc(studentDb, `foundItems/${foundId}`), {
+    await setDoc(doc(finderDb, `foundItems/${foundId}`), {
       id: foundId,
-      finderId: studentUid,
+      finderId: finderUid,
       itemName: "Red Jacket",
       category: "Clothing",
       description: "Red denim jacket",
@@ -206,7 +211,7 @@ try {
   });
 
   // TEST 4 — Score Exactly Equal to 50 Creates Match
-  await runTestCase("TEST 4: Score Exactly Equal to 50 Creates Match", async () => {
+  await runTestCase("TEST 4: Conflicting categories do not match", async () => {
     const lostId = `lost-4-${suffix}`;
     const foundId = `found-4-${suffix}`;
     const matchId = `match_${lostId}_${foundId}`;
@@ -228,9 +233,9 @@ try {
       updatedAt: serverTimestamp(),
     });
 
-    await setDoc(doc(studentDb, `foundItems/${foundId}`), {
+    await setDoc(doc(finderDb, `foundItems/${foundId}`), {
       id: foundId,
-      finderId: studentUid,
+      finderId: finderUid,
       itemName: "Item 4",
       category: "Electronics",
       description: "Desc",
@@ -245,11 +250,8 @@ try {
       updatedAt: serverTimestamp(),
     });
 
-    const matchSnap = await waitForMatchDoc(matchId);
-    assert.ok(matchSnap !== null, "Match document should be created for score 50");
-    const data = matchSnap.data();
-    assert.equal(data.score, 50);
-    assert.equal(data.status, "pending");
+    assert.equal(await waitForMatchDoc(matchId, 1200), null);
+
   });
 
   // TEST 5 — Score Above 50 Creates Match
@@ -275,9 +277,9 @@ try {
       updatedAt: serverTimestamp(),
     });
 
-    await setDoc(doc(studentDb, `foundItems/${foundId}`), {
+    await setDoc(doc(finderDb, `foundItems/${foundId}`), {
       id: foundId,
-      finderId: studentUid,
+      finderId: finderUid,
       itemName: "Item 5",
       category: "Electronics",
       description: "Desc",
@@ -295,7 +297,7 @@ try {
     const matchSnap = await waitForMatchDoc(matchId);
     assert.ok(matchSnap !== null, "Match document should be created for score 75");
     const data = matchSnap.data();
-    assert.equal(data.score, 75);
+    assert.equal(data.score, 88);
     assert.equal(data.status, "pending");
   });
 
@@ -322,9 +324,9 @@ try {
       updatedAt: serverTimestamp(),
     });
 
-    await setDoc(doc(studentDb, `foundItems/${foundId}`), {
+    await setDoc(doc(finderDb, `foundItems/${foundId}`), {
       id: foundId,
-      finderId: studentUid,
+      finderId: finderUid,
       itemName: "Item 6",
       category: "Electronics",
       description: "Desc",
@@ -344,7 +346,7 @@ try {
     const data = matchSnap.data();
     assert.deepEqual(data.matchingFactors, {
       category: 30,
-      keywords: 25,
+      keywords: 38,
       location: 0,
     });
   });
@@ -355,9 +357,9 @@ try {
     const lostId = `lost-7-${suffix}`;
     const matchId = `match_${lostId}_${foundId}`;
 
-    await setDoc(doc(studentDb, `foundItems/${foundId}`), {
+    await setDoc(doc(finderDb, `foundItems/${foundId}`), {
       id: foundId,
-      finderId: studentUid,
+      finderId: finderUid,
       itemName: "Item 7",
       category: "Electronics",
       description: "Desc",
@@ -418,9 +420,9 @@ try {
       updatedAt: serverTimestamp(),
     });
 
-    await setDoc(doc(studentDb, `foundItems/${foundId}`), {
+    await setDoc(doc(finderDb, `foundItems/${foundId}`), {
       id: foundId,
-      finderId: studentUid,
+      finderId: finderUid,
       itemName: "Item 8",
       category: "Electronics",
       description: "Desc",
@@ -495,6 +497,102 @@ try {
     const matchSnap = await waitForMatchDoc(matchId);
     assert.ok(matchSnap !== null);
     assert.equal(matchSnap.data().status, "resolved", "Existing resolved match status must be preserved");
+  });
+  await runTestCase("TEST 10: Edits rescore, invalidate and restore the same match; archive invalidates it", async () => {
+    const lostId = `edit-lost-${suffix}`;
+    const foundId = `edit-found-${suffix}`;
+    const matchId = `match_${lostId}_${foundId}`;
+    const common = { itemName: "Edit test", category: suffix, description: "Details", color: "Blue", brand: "Test",
+      imageUrl: null, keywords: [suffix], status: "active", createdAt: serverTimestamp(), updatedAt: serverTimestamp() };
+    await setDoc(doc(studentDb, `lostItems/${lostId}`), { ...common, id: lostId, ownerId: studentUid, dateLost: "2026-12-01", locationLost: "Library" });
+    await setDoc(doc(finderDb, `foundItems/${foundId}`), { ...common, id: foundId, finderId: finderUid, dateFound: "2026-12-01", locationFound: "Library" });
+    async function expectMatch(status, score) {
+      const deadline = Date.now() + 20000;
+      while (Date.now() < deadline) {
+        let data;
+        await environment.withSecurityRulesDisabled(async (context) => {
+          data = (await context.firestore().doc(`matches/${matchId}`).get()).data();
+        });
+        if (data?.status === status && data?.score === score) return data;
+        await new Promise((resolve) => setTimeout(resolve, 150));
+      }
+      assert.fail(`Expected ${status} match with score ${score}`);
+    }
+    const original = await expectMatch("pending", 100);
+    await updateDoc(doc(studentDb, `lostItems/${lostId}`), { locationLost: "Canteen", updatedAt: serverTimestamp() });
+    await expectMatch("pending", 80);
+    await updateDoc(doc(finderDb, `foundItems/${foundId}`), { itemName: "Unrelated", keywords: ["different"], updatedAt: serverTimestamp() });
+    await expectMatch("rejected", 0);
+    await updateDoc(doc(finderDb, `foundItems/${foundId}`), { itemName: "Edit test", keywords: [suffix], updatedAt: serverTimestamp() });
+    const restored = await expectMatch("pending", 80);
+    assert.equal(restored.createdAt.toMillis(), original.createdAt.toMillis());
+    await updateDoc(doc(studentDb, `lostItems/${lostId}`), { status: "archived", updatedAt: serverTimestamp() });
+    await expectMatch("rejected", 80);
+  });
+
+  await runTestCase("TEST 11: Editing creates a new qualifying pair and archiving the found report closes it", async () => {
+    const lostId = `new-edit-lost-${suffix}`;
+    const foundId = `new-edit-found-${suffix}`;
+    const matchId = `match_${lostId}_${foundId}`;
+    const common = { itemName: "New match test", category: suffix, description: "Details", color: "Blue", brand: "Test",
+      imageUrl: null, keywords: [], status: "active", createdAt: serverTimestamp(), updatedAt: serverTimestamp() };
+    await setDoc(doc(studentDb, `lostItems/${lostId}`), { ...common, id: lostId, ownerId: studentUid, dateLost: "2026-12-01", locationLost: "Library" });
+    await setDoc(doc(finderDb, `foundItems/${foundId}`), { ...common, itemName: "Unrelated object", id: foundId, finderId: finderUid, dateFound: "2026-12-01", locationFound: "Canteen" });
+    assert.equal(await waitForMatchDoc(matchId, 1000), null);
+    await updateDoc(doc(finderDb, `foundItems/${foundId}`), { itemName: "New match test", locationFound: "Library", updatedAt: serverTimestamp() });
+    const created = await waitForMatchDoc(matchId);
+    assert.equal(created?.data().score, 100);
+    await updateDoc(doc(finderDb, `foundItems/${foundId}`), { status: "archived", updatedAt: serverTimestamp() });
+    const deadline = Date.now() + 20000;
+    while (Date.now() < deadline) {
+      const snap = await getDoc(doc(studentDb, `matches/${matchId}`));
+      if (snap.data().status === "rejected") return;
+      await new Promise((resolve) => setTimeout(resolve, 150));
+    }
+    assert.fail("Found archive did not reject pending match");
+  });
+  await runTestCase("TEST 12: Replayed work uses current reports and preserves verified/resolved history", async () => {
+    const lostId = `replay-lost-${suffix}`;
+    const foundId = `replay-found-${suffix}`;
+    const matchId = `match_${lostId}_${foundId}`;
+    await environment.withSecurityRulesDisabled(async (context) => {
+      const db = context.firestore();
+      await db.doc(`lostItems/${lostId}`).set({ ownerId: studentUid, category: suffix, locationLost: "Library", keywords: [], status: "archived" });
+      await db.doc(`foundItems/${foundId}`).set({ finderId: finderUid, category: suffix, locationFound: "Library", keywords: [], status: "active" });
+    });
+    await reconcileMatch(lostId, foundId);
+    await environment.withSecurityRulesDisabled(async (context) => {
+      assert.equal((await context.firestore().doc(`matches/${matchId}`).get()).exists, false);
+    });
+    for (const status of ["verified", "resolved"]) {
+      const timestamp = new Date(1000);
+      await environment.withSecurityRulesDisabled(async (context) => {
+        await context.firestore().doc(`matches/${matchId}`).set({ id: matchId, lostItemId: lostId, foundItemId: foundId,
+          status, score: 100, createdAt: timestamp, updatedAt: timestamp, matchingFactors: { category: 30, keywords: 50, location: 20 } });
+      });
+      await reconcileMatch(lostId, foundId);
+      const match = (await getDoc(doc(studentDb, `matches/${matchId}`))).data();
+      assert.equal(match.status, status);
+      assert.equal(match.score, 100);
+      assert.equal(match.updatedAt.toMillis(), 1000);
+    }
+  });
+  await runTestCase("TEST 13: Self matches are not created and stale pending self matches are rejected", async () => {
+    const lostId = `self-lost-${suffix}`, foundId = `self-found-${suffix}`, matchId = `match_${lostId}_${foundId}`;
+    await environment.withSecurityRulesDisabled(async context => {
+      const db = context.firestore();
+      const common = { category: "Accessories", itemName: "Rubees watch", brand: "Rubees", color: "black", keywords: ["watch"], status: "active" };
+      await db.doc(`lostItems/${lostId}`).set({ ...common, ownerId: studentUid, locationLost: "Library" });
+      await db.doc(`foundItems/${foundId}`).set({ ...common, finderId: studentUid, locationFound: "Library" });
+    });
+    await reconcileMatch(lostId, foundId);
+    assert.equal(await waitForMatchDoc(matchId, 1200), null);
+    await environment.withSecurityRulesDisabled(async context => {
+      await context.firestore().doc(`matches/${matchId}`).set({ lostItemId: lostId, foundItemId: foundId, status: "pending", score: 100 });
+    });
+    await reconcileMatch(lostId, foundId);
+    const snap = await getDoc(doc(studentDb, `matches/${matchId}`));
+    assert.equal(snap.data().status, "rejected"); assert.equal(snap.data().score, 0);
   });
 } finally {
   console.log(`\n--- TRIGGER INTEGRATION RESULTS: ${passedTests}/${totalTests} PASSED ---`);

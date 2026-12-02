@@ -1,16 +1,18 @@
-import { useEffect, useState, type ReactNode } from "react";
+const MessagesPage = lazy(() => import("./pages/Messages/MessagesPage.js"));
+import { lazy, Suspense, useEffect, useState, type ReactNode } from "react";
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import { useAuth } from "./context/AuthContext.js";
 import AppShell from "./components/layout/AppShell.js";
-import LoginPage from "./pages/Login/LoginPage.js";
-import DashboardPage from "./pages/Dashboard/DashboardPage.js";
-import LostItemsPage from "./pages/LostItems/LostItemsPage.js";
-import FoundItemsPage from "./pages/FoundItems/FoundItemsPage.js";
-import ClaimsPage from "./pages/Claims/ClaimsPage.js";
-import MatchesPage from "./pages/Matches/MatchesPage.js";
-import NotificationsPage from "./pages/Notifications/NotificationsPage.js";
-import UserManagementPage from "./pages/Admin/UserManagementPage.js";
-import AdminPage from "./pages/Admin/AdminPage.js";
+const LoginPage = lazy(() => import("./pages/Login/LoginPage.js"));
+const DashboardPage = lazy(() => import("./pages/Dashboard/DashboardPage.js"));
+const LostItemsPage = lazy(() => import("./pages/LostItems/LostItemsPage.js"));
+const FoundItemsPage = lazy(() => import("./pages/FoundItems/FoundItemsPage.js"));
+const BrowsePage = lazy(() => import("./pages/Browse/BrowsePage.js"));
+const ClaimsPage = lazy(() => import("./pages/Claims/ClaimsPage.js"));
+const MatchesPage = lazy(() => import("./pages/Matches/MatchesPage.js"));
+const NotificationsPage = lazy(() => import("./pages/Notifications/NotificationsPage.js"));
+const UserManagementPage = lazy(() => import("./pages/Admin/UserManagementPage.js"));
+const AdminPage = lazy(() => import("./pages/Admin/AdminPage.js"));
 import AdminShell from "./components/layout/AdminShell.js";
 
 
@@ -18,7 +20,7 @@ function LoadingScreen() {
   return (
     <main className="loading-screen">
       <div className="loading-spinner" />
-      <p>Checking authentication...</p>
+      <p>Preparing your account...</p>
     </main>
   );
 }
@@ -94,7 +96,7 @@ function AdminRoute({ children }: { children: ReactNode }) {
 
 function AuthenticatedRoutes() {
   return (
-    <Routes>
+    <Suspense fallback={<LoadingScreen />}><Routes>
       <Route
         path="/admin"
         element={
@@ -116,8 +118,10 @@ function AuthenticatedRoutes() {
         path="*"
         element={
           <AppShell>
-            <Routes>
+            <Suspense fallback={<LoadingScreen />}><Routes>
               <Route path="/" element={<DashboardPage />} />
+              <Route path="/browse" element={<BrowsePage />} />
+              <Route path="/messages" element={<MessagesPage />} />
 
               <Route
                 path="/lost"
@@ -145,19 +149,41 @@ function AuthenticatedRoutes() {
               />
 
               <Route path="*" element={<Navigate to="/" replace />} />
-            </Routes>
+            </Routes></Suspense>
           </AppShell>
         }
       />
-    </Routes>
+    </Routes></Suspense>
   );
 }
 
 function AppContent() {
-  const { user, loading } = useAuth();
+  const { user, loading, error, retryProfile, signOut } = useAuth();
+  const [signOutError, setSignOutError] = useState<string | null>(null);
 
   if (loading) {
     return <LoadingScreen />;
+  }
+
+  if (error) {
+    return (
+      <main className="login-page">
+        <section className="login-card">
+          <h1>Unable to prepare your account</h1>
+          <p role="alert">{error}</p>
+          {signOutError && <p role="alert">{signOutError}</p>}
+          <button type="button" className="primary-button" onClick={retryProfile}>
+            Retry
+          </button>
+          <button type="button" className="secondary-button" onClick={() => {
+            setSignOutError(null);
+            void signOut().catch(() => setSignOutError("Unable to sign out. Please try again."));
+          }}>
+            Sign out
+          </button>
+        </section>
+      </main>
+    );
   }
 
   if (!user) {
@@ -170,7 +196,7 @@ function AppContent() {
 export default function App() {
   return (
     <BrowserRouter>
-      <AppContent />
+      <Suspense fallback={<LoadingScreen />}><AppContent /></Suspense>
     </BrowserRouter>
   );
 }

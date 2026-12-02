@@ -10,6 +10,7 @@ export type LostItemStatus =
 export interface LostItem {
   id: string;
   ownerId: string;
+  reviewMode?: "admin" | "finder";
   itemName: string;
   category: string;
   description: string;

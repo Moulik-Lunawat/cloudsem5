@@ -1,3 +1,5 @@
+import ReportPhoto from "../../components/ReportPhoto.js";
+import { uploadReportPhoto } from "../../services/reportImages.js";
 import { FormEvent, useEffect, useMemo, useState } from "react";
 import {
   CalendarDays,
@@ -10,6 +12,8 @@ import {
 import { auth, db } from "../../firebase.js";
 import {
   createFoundItem,
+  updateFoundItem,
+  archiveFoundItem,
   getMyFoundItems,
 } from "../../services/firestore/foundItems.js";
 import type { FoundItem } from "../../types/foundItem.js";
@@ -51,6 +55,10 @@ export default function FoundItemsPage() {
 
   const [showForm, setShowForm] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [editingItem, setEditingItem] = useState<FoundItem | null>(null);
+  const [archiveId, setArchiveId] = useState<string | null>(null);
+  const [formError, setFormError] = useState<string | null>(null);
+  const [success, setSuccess] = useState<string | null>(null);
 
   const [itemName, setItemName] = useState("");
   const [category, setCategory] = useState("");
@@ -59,6 +67,8 @@ export default function FoundItemsPage() {
   const [brand, setBrand] = useState("");
   const [dateFound, setDateFound] = useState("");
   const [locationFound, setLocationFound] = useState("");
+  const [photo, setPhoto] = useState<File | null>(null);
+  const [uploadedPhoto, setUploadedPhoto] = useState<string | null>(null);
   const [keywords, setKeywords] = useState("");
 
   async function loadItems() {
@@ -111,6 +121,10 @@ export default function FoundItemsPage() {
   }, [items, search, statusFilter]);
 
   function resetForm() {
+    setPhoto(null);
+    setUploadedPhoto(null);
+    setEditingItem(null);
+    setFormError(null);
     setItemName("");
     setCategory("");
     setDescription("");
@@ -128,6 +142,39 @@ export default function FoundItemsPage() {
     resetForm();
   }
 
+
+  function editItem(item: FoundItem) {
+    setPhoto(null);
+    setUploadedPhoto(null);
+    setEditingItem(item);
+    setFormError(null);
+    setItemName(item.itemName);
+    setCategory(item.category);
+    setDescription(item.description);
+    setColor(item.color);
+    setBrand(item.brand);
+    setDateFound(item.dateFound);
+    setLocationFound(item.locationFound);
+    setKeywords(item.keywords.join(", "));
+    setShowForm(true);
+  }
+
+  async function handleArchive(item: FoundItem) {
+    setSaving(true);
+    setError(null);
+    setSuccess(null);
+    try {
+      await archiveFoundItem(db, item.id);
+      setArchiveId(null);
+      setSuccess("Report archived. Its history is retained and it is no longer available for matching.");
+      await loadItems();
+    } catch {
+      setError("Unable to archive this report. It may no longer be active. Refresh the page and try again.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
 
@@ -140,7 +187,12 @@ export default function FoundItemsPage() {
         .map((keyword) => keyword.trim().toLowerCase())
         .filter(Boolean);
 
-      await createFoundItem(db, auth, {
+      let imageUrl = uploadedPhoto ?? editingItem?.imageUrl ?? null;
+      if (photo && !uploadedPhoto) {
+        imageUrl = await uploadReportPhoto(photo);
+        setUploadedPhoto(imageUrl);
+      }
+      const input = {
         itemName: itemName.trim(),
         category,
         description: description.trim(),
@@ -148,15 +200,23 @@ export default function FoundItemsPage() {
         brand: brand.trim(),
         dateFound,
         locationFound: locationFound.trim(),
-        imageUrl: null,
+        imageUrl,
         keywords: keywordList,
-      });
+      };
+      setFormError(null);
+      if (editingItem) {
+        await updateFoundItem(db, editingItem.id, input);
+      } else {
+        await createFoundItem(db, auth, input);
+      }
+      setSuccess(editingItem ? "Report updated. Matching will refresh shortly." : "Report submitted.");
 
-      closeForm();
+      setShowForm(false);
+      resetForm();
       await loadItems();
     } catch (err) {
       console.error(err);
-      setError("Unable to create the found item report.");
+      setFormError(err instanceof Error && photo ? err.message : editingItem ? "Unable to update this report. It may no longer be active. Close and refresh to check its status." : "Unable to create the found item report. Check the required fields and try again.");
     } finally {
       setSaving(false);
     }
@@ -176,7 +236,7 @@ export default function FoundItemsPage() {
         <button
           type="button"
           className="primary-button"
-          onClick={() => setShowForm(true)}
+          disabled={saving} onClick={() => { resetForm(); setSuccess(null); setShowForm(true); }}
         >
           <Plus size={18} />
           Report found item
@@ -208,7 +268,8 @@ export default function FoundItemsPage() {
         </select>
       </div>
 
-      {error && <div className="page-error">{error}</div>}
+      {success && <p role="status">{success}</p>}
+      {error && <div className="page-error" role="alert">{error}</div>}
 
       {loading ? (
         <div className="empty-state">
@@ -237,7 +298,7 @@ export default function FoundItemsPage() {
             <button
               type="button"
               className="primary-button"
-              onClick={() => setShowForm(true)}
+              disabled={saving} onClick={() => { resetForm(); setSuccess(null); setShowForm(true); }}
             >
               <Plus size={18} />
               Report found item
@@ -290,6 +351,24 @@ export default function FoundItemsPage() {
                     {item.brand && <span>Brand: {item.brand}</span>}
                   </div>
                 )}
+
+                {item.status === "active" && (
+                  archiveId === item.id ? (
+                    <div>
+                      <p>Archive this report? It will no longer be available for matching or claim approval.</p>
+                      <div className="form-actions">
+                        <button type="button" className="secondary-button" disabled={saving} onClick={() => setArchiveId(null)}>Cancel archive</button>
+                        <button type="button" className="primary-button" disabled={saving} onClick={() => void handleArchive(item)}>{saving ? "Archiving..." : "Confirm archive"}</button>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="form-actions">
+                      <button type="button" className="secondary-button" disabled={saving} onClick={() => editItem(item)}>Edit report</button>
+                      <button type="button" className="secondary-button" disabled={saving} onClick={() => { setArchiveId(item.id); setSuccess(null); }}>Archive report</button>
+                    </div>
+                  )
+                )}
+
               </div>
             </article>
           ))}
@@ -304,8 +383,8 @@ export default function FoundItemsPage() {
           >
             <div className="modal-header">
               <div>
-                <p className="eyebrow">New report</p>
-                <h2>Report a found item</h2>
+                <p className="eyebrow">{editingItem ? "Edit report" : "New report"}</p>
+                <h2>{editingItem ? "Edit found item" : "Report a found item"}</h2>
               </div>
 
               <button
@@ -320,6 +399,8 @@ export default function FoundItemsPage() {
             </div>
 
             <form className="found-item-form" onSubmit={handleSubmit}>
+              {formError && <div className="page-error" role="alert">{formError}</div>}
+              <ReportPhoto file={photo} existingUrl={editingItem?.imageUrl ?? null} disabled={saving} onChange={(file) => { setPhoto(file); setUploadedPhoto(null); }} />
               <div className="form-grid">
                 <label>
                   Item name
@@ -339,6 +420,7 @@ export default function FoundItemsPage() {
                     onChange={(event) => setCategory(event.target.value)}
                   >
                     <option value="">Select category</option>
+                    {category && !categories.includes(category) && <option value={category}>{category}</option>}
                     {categories.map((option) => (
                       <option key={option} value={option}>
                         {option}
@@ -426,7 +508,7 @@ export default function FoundItemsPage() {
                   className="primary-button"
                   disabled={saving}
                 >
-                  {saving ? "Submitting..." : "Submit report"}
+                  {saving ? "Saving..." : editingItem ? "Save changes" : "Submit report"}
                 </button>
               </div>
             </form>

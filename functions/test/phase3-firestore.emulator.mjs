@@ -44,10 +44,10 @@ async function runTestCase(name, fn) {
   try {
     await fn();
     passedTests++;
-    console.log(`  ✓ ${name}`);
+    console.log(`  âœ“ ${name}`);
   } catch (error) {
     failedTests++;
-    console.error(`  ✕ ${name}: ${error.message}`);
+    console.error(`  âœ• ${name}: ${error.message}`);
   }
 }
 
@@ -1048,8 +1048,8 @@ try {
     updatedAt: serverTimestamp(),
   });
 
-  await runTestCase("Match: Administrator pending -> verified succeeds", async () => {
-    await assertSucceeds(
+  await runTestCase("Match: Administrator direct pending -> verified denied", async () => {
+    await assertFails(
       updateDoc(matchToVerifyRef, {
         status: "verified",
         updatedAt: serverTimestamp(),
@@ -1070,8 +1070,8 @@ try {
     updatedAt: serverTimestamp(),
   });
 
-  await runTestCase("Match: Administrator pending -> rejected succeeds", async () => {
-    await assertSucceeds(
+  await runTestCase("Match: Administrator direct pending -> rejected denied", async () => {
+    await assertFails(
       updateDoc(matchToRejectRef, {
         status: "rejected",
         updatedAt: serverTimestamp(),
@@ -1101,6 +1101,9 @@ try {
   });
 
   await runTestCase("Match: verified cannot transition back to pending", async () => {
+    await environment.withSecurityRulesDisabled(async (context) => {
+      await context.firestore().doc(`matches/${matchToVerifyId}`).update({ status: "verified" });
+    });
     await assertFails(
       updateDoc(matchToVerifyRef, {
         status: "pending",
@@ -1118,8 +1121,8 @@ try {
     );
   });
 
-  await runTestCase("Match: Administrator verified -> resolved succeeds", async () => {
-    await assertSucceeds(
+  await runTestCase("Match: Administrator direct verified -> resolved denied", async () => {
+    await assertFails(
       updateDoc(matchToVerifyRef, {
         status: "resolved",
         updatedAt: serverTimestamp(),
@@ -1149,6 +1152,9 @@ try {
   });
 
   await runTestCase("Match: resolved cannot transition again", async () => {
+    await environment.withSecurityRulesDisabled(async (context) => {
+      await context.firestore().doc(`matches/${matchToVerifyId}`).update({ status: "resolved" });
+    });
     await assertFails(
       updateDoc(matchToVerifyRef, {
         status: "verified",
@@ -1182,9 +1188,8 @@ try {
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     });
-    await updateDoc(matchVerStudentRef, {
-      status: "verified",
-      updatedAt: serverTimestamp(),
+    await environment.withSecurityRulesDisabled(async (context) => {
+      await context.firestore().doc(`matches/${matchVerStudentId}`).update({ status: "verified" });
     });
     await assertFails(
       updateDoc(doc(studentA, `matches/${matchVerStudentId}`), {
@@ -1195,6 +1200,9 @@ try {
   });
 
   await runTestCase("Match: rejected cannot transition again", async () => {
+    await environment.withSecurityRulesDisabled(async (context) => {
+      await context.firestore().doc(`matches/${matchToRejectId}`).update({ status: "rejected" });
+    });
     await assertFails(
       updateDoc(matchToRejectRef, {
         status: "verified",
@@ -1255,527 +1263,114 @@ try {
   // ==========================================
   // 4. CLAIMS TESTS & VALIDATIONS
   // ==========================================
-  const claimId = `claim-${suffix}`;
-  const claimRef = doc(studentA, `claims/${claimId}`);
-
-  async function createPendingClaim(id) {
-    await assertSucceeds(
-      setDoc(doc(studentA, `claims/${id}`), {
-        id,
-        foundItemId: foundItemId,
-        claimantId: studentAUid,
-        proofText: "I lost this blue item at the library.",
-        proofImageUrls: ["https://example.test/img1.jpg"],
-        status: "pending",
-        reviewedBy: null,
-        reviewedAt: null,
-        rejectionReason: null,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      }),
-    );
+  for (const collectionName of ["lostItems", "foundItems"]) {
+    for (const status of ["matched", "claimed", "returned", "archived"]) {
+      await runTestCase(`${collectionName}: ${status} reports cannot be edited or archived`, async () => {
+        const sourceId = collectionName === "lostItems" ? lostItemId : foundItemId;
+        const owner = collectionName === "lostItems" ? studentA : studentB;
+        const id = `locked-${collectionName}-${status}-${suffix}`;
+        await environment.withSecurityRulesDisabled(async (context) => {
+          const source = await context.firestore().doc(`${collectionName}/${sourceId}`).get();
+          await context.firestore().doc(`${collectionName}/${id}`).set({ ...source.data(), id, status });
+        });
+        for (const actor of [owner, admin]) {
+          await assertFails(updateDoc(doc(actor, `${collectionName}/${id}`), { itemName: "Changed", updatedAt: serverTimestamp() }));
+          await assertFails(updateDoc(doc(actor, `${collectionName}/${id}`), { status: "archived", updatedAt: serverTimestamp() }));
+        }
+      });
+    }
   }
 
-  await runTestCase("Claim: Student A creates valid claim for self with status pending & serverTimestamp", async () => {
-    await assertSucceeds(
-      setDoc(claimRef, {
-        id: claimId,
-        foundItemId: foundItemId,
-        claimantId: studentAUid,
-        proofText: "I lost this blue item at the library.",
-        proofImageUrls: ["https://example.test/img1.jpg"],
-        status: "pending",
-        reviewedBy: null,
-        reviewedAt: null,
-        rejectionReason: null,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      }),
-    );
-  });
-
-  await runTestCase("Claim: Creation with non-string proofImageUrl element denied", async () => {
-    await assertFails(
-      setDoc(doc(studentA, `claims/bad-img-element-${suffix}`), {
-        id: `bad-img-element-${suffix}`,
-        foundItemId: foundItemId,
-        claimantId: studentAUid,
-        proofText: "I lost this.",
-        proofImageUrls: ["https://example.test/img1.jpg", 12345], // number inside list
-        status: "pending",
-        reviewedBy: null,
-        reviewedAt: null,
-        rejectionReason: null,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      }),
-    );
-  });
-
-  await runTestCase("Claim: Five string proof image URLs accepted", async () => {
-    await assertSucceeds(
-      setDoc(doc(studentA, `claims/five-proof-urls-${suffix}`), {
-        id: `five-proof-urls-${suffix}`,
-        foundItemId: foundItemId,
-        claimantId: studentAUid,
-        proofText: "I lost this.",
-        proofImageUrls: ["a", "b", "c", "d", "e"],
-        status: "pending",
-        reviewedBy: null,
-        reviewedAt: null,
-        rejectionReason: null,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      }),
-    );
-  });
-
-  await runTestCase("Claim: Non-string proof image URL after index three denied", async () => {
-    await assertFails(
-      setDoc(doc(studentA, `claims/late-bad-proof-url-${suffix}`), {
-        id: `late-bad-proof-url-${suffix}`,
-        foundItemId: foundItemId,
-        claimantId: studentAUid,
-        proofText: "I lost this.",
-        proofImageUrls: ["a", "b", "c", "d", 12345],
-        status: "pending",
-        reviewedBy: null,
-        reviewedAt: null,
-        rejectionReason: null,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      }),
-    );
-  });
-
-  await runTestCase("Claim: Missing required field denied", async () => {
-    await assertFails(
-      setDoc(doc(studentA, `claims/missing-field-${suffix}`), {
-        id: `missing-field-${suffix}`,
-        foundItemId: foundItemId,
-        claimantId: studentAUid,
-        proofImageUrls: [],
-        status: "pending",
-        reviewedBy: null,
-        reviewedAt: null,
-        rejectionReason: null,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      }),
-    );
-  });
-
-  await runTestCase("Claim: Invalid proofText type denied", async () => {
-    await assertFails(
-      setDoc(doc(studentA, `claims/invalid-proof-${suffix}`), {
-        id: `invalid-proof-${suffix}`,
-        foundItemId: foundItemId,
-        claimantId: studentAUid,
-        proofText: 12345,
-        proofImageUrls: [],
-        status: "pending",
-        reviewedBy: null,
-        reviewedAt: null,
-        rejectionReason: null,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      }),
-    );
-  });
-
-  await runTestCase("Claim: Invalid proofImageUrls type denied", async () => {
-    await assertFails(
-      setDoc(doc(studentA, `claims/invalid-urls-${suffix}`), {
-        id: `invalid-urls-${suffix}`,
-        foundItemId: foundItemId,
-        claimantId: studentAUid,
-        proofText: "Valid proof",
-        proofImageUrls: "not-a-list",
-        status: "pending",
-        reviewedBy: null,
-        reviewedAt: null,
-        rejectionReason: null,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      }),
-    );
-  });
-
-  await runTestCase("Claim: Invalid status denied on creation", async () => {
-    await assertFails(
-      setDoc(doc(studentA, `claims/approved-claim-${suffix}`), {
-        id: `approved-claim-${suffix}`,
-        foundItemId: foundItemId,
-        claimantId: studentAUid,
-        proofText: "Fake claim",
-        proofImageUrls: [],
-        status: "approved",
-        reviewedBy: null,
-        reviewedAt: null,
-        rejectionReason: null,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      }),
-    );
-  });
-
-  await runTestCase("Claim: Admin cannot change claimantId on update", async () => {
-    await assertFails(
-      updateDoc(doc(admin, `claims/${claimId}`), {
-        claimantId: studentBUid,
-        updatedAt: serverTimestamp(),
-      }),
-    );
-  });
-
-  await runTestCase("Claim: Admin cannot change foundItemId on update", async () => {
-    await assertFails(
-      updateDoc(doc(admin, `claims/${claimId}`), {
-        foundItemId: `other-found-${suffix}`,
-        updatedAt: serverTimestamp(),
-      }),
-    );
-  });
-
-  await runTestCase("Claim: Admin cannot change createdAt on update", async () => {
-    await assertFails(
-      updateDoc(doc(admin, `claims/${claimId}`), {
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      }),
-    );
-  });
-
-  await runTestCase("Claim: Admin cannot inject arbitrary field on update", async () => {
-    await assertFails(
-      updateDoc(doc(admin, `claims/${claimId}`), {
-        injectedField: "bad",
-        updatedAt: serverTimestamp(),
-      }),
-    );
-  });
-
-  await runTestCase("Claim State Consistency: Admin approving claim without reviewedBy/reviewedAt denied", async () => {
-    await assertFails(
-      updateDoc(doc(admin, `claims/${claimId}`), {
-        status: "approved",
-        reviewedBy: null,
-        reviewedAt: null,
-        updatedAt: serverTimestamp(),
-      }),
-    );
-  });
-
-  await runTestCase("Claim State Consistency: Admin approving claim with rejectionReason denied", async () => {
-    await assertFails(
-      updateDoc(doc(admin, `claims/${claimId}`), {
-        status: "approved",
-        reviewedBy: adminUid,
-        reviewedAt: serverTimestamp(),
-        rejectionReason: "Invalid reason for approved",
-        updatedAt: serverTimestamp(),
-      }),
-    );
-  });
-
-  await runTestCase("Claim State Consistency: Admin rejecting claim without rejectionReason denied", async () => {
-    await assertFails(
-      updateDoc(doc(admin, `claims/${claimId}`), {
-        status: "rejected",
-        reviewedBy: adminUid,
-        reviewedAt: serverTimestamp(),
-        rejectionReason: null,
-        updatedAt: serverTimestamp(),
-      }),
-    );
-  });
-
-  await runTestCase("Claim Lifecycle: Pending to more proof required allowed for administrator", async () => {
-    await assertSucceeds(
-      updateDoc(doc(admin, `claims/${claimId}`), {
-        status: "more_proof_required",
-        reviewedBy: adminUid,
-        reviewedAt: serverTimestamp(),
-        rejectionReason: null,
-        updatedAt: serverTimestamp(),
-      }),
-    );
-  });
-
-  await runTestCase("Claim Lifecycle: Admin more_proof_required to pending denied", async () => {
-    await assertFails(
-      updateDoc(doc(admin, `claims/${claimId}`), {
-        status: "pending",
-        reviewedBy: adminUid,
-        reviewedAt: serverTimestamp(),
-        rejectionReason: null,
-        updatedAt: serverTimestamp(),
-      }),
-    );
-  });
-
-  // Phase 4.2C.4 Claimant Resubmission Tests
-  const resubmitClaimId = `claim-resubmit-${suffix}`;
-  await createPendingClaim(resubmitClaimId);
-  await updateDoc(doc(admin, `claims/${resubmitClaimId}`), {
-    status: "more_proof_required",
-    reviewedBy: adminUid,
-    reviewedAt: serverTimestamp(),
-    rejectionReason: null,
-    updatedAt: serverTimestamp(),
-  });
-
-  await runTestCase("Claimant: more_proof_required -> pending succeeds for claimant", async () => {
-    await assertSucceeds(
-      updateDoc(doc(studentA, `claims/${resubmitClaimId}`), {
-        status: "pending",
-        proofText: "Updated proof text with serial number",
-        proofImageUrls: ["https://example.test/img2.jpg"],
-        reviewedBy: null,
-        reviewedAt: null,
-        rejectionReason: null,
-        updatedAt: serverTimestamp(),
-      }),
-    );
-  });
-
-  await runTestCase("Claimant: cannot resubmit another user's claim", async () => {
-    const resubmitOtherId = `claim-resubmit-other-${suffix}`;
-    await createPendingClaim(resubmitOtherId);
-    await updateDoc(doc(admin, `claims/${resubmitOtherId}`), {
-      status: "more_proof_required",
-      reviewedBy: adminUid,
-      reviewedAt: serverTimestamp(),
-      rejectionReason: null,
-      updatedAt: serverTimestamp(),
+  // Claims are created/reviewed only by callables; clients may resubmit proof.
+  const claimId = `claim-${suffix}`;
+  const baseClaim = {
+    id: claimId, foundItemId, claimantId: studentAUid, proofText: "Identifying details",
+    proofImageUrls: [], status: "more_proof_required", reviewedBy: adminUid,
+    reviewedAt: new Date(), rejectionReason: null, createdAt: new Date(), updatedAt: new Date(),
+  };
+  const resubmission = {
+    proofText: "New identifying details", status: "pending", reviewedBy: null,
+    reviewedAt: null, rejectionReason: null, updatedAt: serverTimestamp(),
+  };
+  async function seedClaim(changes = {}) {
+    await environment.withSecurityRulesDisabled(async (context) => {
+      await context.firestore().doc(`foundItems/${foundItemId}`).update({ status: "active" });
+      await context.firestore().doc(`claims/${claimId}`).set({ ...baseClaim, ...changes });
     });
-    await assertFails(
-      updateDoc(doc(studentB, `claims/${resubmitOtherId}`), {
-        status: "pending",
-        proofText: "Hacked resubmission",
-        proofImageUrls: [],
-        reviewedBy: null,
-        reviewedAt: null,
-        rejectionReason: null,
-        updatedAt: serverTimestamp(),
-      }),
-    );
-  });
-
-  await runTestCase("Claimant: cannot resubmit approved claim", async () => {
-    const resubmitApprovedId = `claim-resubmit-approved-${suffix}`;
-    await createPendingClaim(resubmitApprovedId);
-    await updateDoc(doc(admin, `claims/${resubmitApprovedId}`), {
-      status: "approved",
-      reviewedBy: adminUid,
-      reviewedAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
+  }
+  await seedClaim();
+  for (const [label, actor] of [["student", studentA], ["admin", admin], ["anonymous", unauthenticated]]) {
+    await runTestCase(`Claim: Direct creation denied for ${label}`, async () => {
+      await assertFails(setDoc(doc(actor, `claims/new-${suffix}`), {
+        ...baseClaim, id: `new-${suffix}`, status: "pending", reviewedBy: null,
+        reviewedAt: null, createdAt: serverTimestamp(), updatedAt: serverTimestamp(),
+      }));
     });
-    await assertFails(
-      updateDoc(doc(studentA, `claims/${resubmitApprovedId}`), {
-        status: "pending",
-        proofText: "Resubmit approved claim",
-        proofImageUrls: [],
-        reviewedBy: null,
-        reviewedAt: null,
-        rejectionReason: null,
-        updatedAt: serverTimestamp(),
-      }),
-    );
-  });
-
-  await runTestCase("Claimant: cannot resubmit rejected claim", async () => {
-    const resubmitRejectedId = `claim-resubmit-rejected-${suffix}`;
-    await createPendingClaim(resubmitRejectedId);
-    await updateDoc(doc(admin, `claims/${resubmitRejectedId}`), {
-      status: "rejected",
-      reviewedBy: adminUid,
-      reviewedAt: serverTimestamp(),
-      rejectionReason: "Denied.",
-      updatedAt: serverTimestamp(),
+  }
+  for (const [label, actor] of [["owner", studentA], ["finder", studentB], ["admin", admin]]) {
+    await runTestCase(`Claim: ${label} can read`, async () => {
+      await assertSucceeds(getDoc(doc(actor, `claims/${claimId}`)));
     });
-    await assertFails(
-      updateDoc(doc(studentA, `claims/${resubmitRejectedId}`), {
-        status: "pending",
-        proofText: "Resubmit rejected claim",
-        proofImageUrls: [],
-        reviewedBy: null,
-        reviewedAt: null,
-        rejectionReason: null,
-        updatedAt: serverTimestamp(),
-      }),
-    );
-  });
-
-  await runTestCase("Claimant: Non-claimant resubmission denied", async () => {
-    const resubmitNonClaimantId = `claim-resubmit-nonclaimant-${suffix}`;
-    await createPendingClaim(resubmitNonClaimantId);
-    await updateDoc(doc(admin, `claims/${resubmitNonClaimantId}`), {
-      status: "more_proof_required",
-      reviewedBy: adminUid,
-      reviewedAt: serverTimestamp(),
-      rejectionReason: null,
-      updatedAt: serverTimestamp(),
+  }
+  for (const [label, actor] of [["unrelated", studentC], ["anonymous", unauthenticated]]) {
+    await runTestCase(`Claim: ${label} cannot read`, async () => {
+      await assertFails(getDoc(doc(actor, `claims/${claimId}`)));
     });
-    await assertFails(
-      updateDoc(doc(studentC, `claims/${resubmitNonClaimantId}`), {
-        status: "pending",
-        reviewedBy: null,
-        reviewedAt: null,
-        rejectionReason: null,
-        updatedAt: serverTimestamp(),
-      }),
-    );
+  }
+  await runTestCase("Claim: Finder can query their found item's claims", async () => {
+    await assertSucceeds(getDocs(query(collection(studentB, "claims"), where("foundItemId", "==", foundItemId))));
   });
-
-  await runTestCase("Claimant: Changing immutable field during resubmission denied", async () => {
-    const resubmitImmutId = `claim-resubmit-immut-${suffix}`;
-    await createPendingClaim(resubmitImmutId);
-    await updateDoc(doc(admin, `claims/${resubmitImmutId}`), {
-      status: "more_proof_required",
-      reviewedBy: adminUid,
-      reviewedAt: serverTimestamp(),
-      rejectionReason: null,
-      updatedAt: serverTimestamp(),
+  for (const status of ["approved", "rejected", "more_proof_required"]) {
+    await runTestCase(`Claim: Direct admin review to ${status} denied`, async () => {
+      await seedClaim({ status: "pending" });
+      await assertFails(updateDoc(doc(admin, `claims/${claimId}`), {
+        status, reviewedBy: adminUid, reviewedAt: serverTimestamp(),
+        rejectionReason: status === "rejected" ? "Incorrect proof" : null, updatedAt: serverTimestamp(),
+      }));
     });
-    await assertFails(
-      updateDoc(doc(studentA, `claims/${resubmitImmutId}`), {
-        foundItemId: "different-found-item",
-        status: "pending",
-        reviewedBy: null,
-        reviewedAt: null,
-        rejectionReason: null,
-        updatedAt: serverTimestamp(),
-      }),
-    );
-  });
-
-  await runTestCase("Claim Lifecycle: Pending to approved allowed for administrator", async () => {
-    const lifecycleClaimId = `claim-approved-${suffix}`;
-    await createPendingClaim(lifecycleClaimId);
-    await assertSucceeds(
-      updateDoc(doc(admin, `claims/${lifecycleClaimId}`), {
-        status: "approved",
-        reviewedBy: adminUid,
-        reviewedAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      }),
-    );
-  });
-
-  await runTestCase("Claim Lifecycle: Pending to rejected allowed for administrator", async () => {
-    const lifecycleClaimId = `claim-rejected-${suffix}`;
-    await createPendingClaim(lifecycleClaimId);
-    await assertSucceeds(
-      updateDoc(doc(admin, `claims/${lifecycleClaimId}`), {
-        status: "rejected",
-        reviewedBy: adminUid,
-        reviewedAt: serverTimestamp(),
-        rejectionReason: "Evidence does not identify the item.",
-        updatedAt: serverTimestamp(),
-      }),
-    );
-  });
-
-  await runTestCase("Claim Lifecycle: Approved to pending denied", async () => {
-    const lifecycleClaimId = `claim-approved-pending-${suffix}`;
-    await createPendingClaim(lifecycleClaimId);
-    await assertSucceeds(updateDoc(doc(admin, `claims/${lifecycleClaimId}`), {
-      status: "approved", reviewedBy: adminUid, reviewedAt: serverTimestamp(), updatedAt: serverTimestamp(),
-    }));
-    await assertFails(updateDoc(doc(admin, `claims/${lifecycleClaimId}`), {
-      status: "pending", reviewedBy: null, reviewedAt: null, rejectionReason: null, updatedAt: serverTimestamp(),
-    }));
-  });
-
-  await runTestCase("Claim Lifecycle: Approved to rejected denied", async () => {
-    const lifecycleClaimId = `claim-approved-rejected-${suffix}`;
-    await createPendingClaim(lifecycleClaimId);
-    await assertSucceeds(updateDoc(doc(admin, `claims/${lifecycleClaimId}`), {
-      status: "approved", reviewedBy: adminUid, reviewedAt: serverTimestamp(), updatedAt: serverTimestamp(),
-    }));
-    await assertFails(updateDoc(doc(admin, `claims/${lifecycleClaimId}`), {
-      status: "rejected", reviewedBy: adminUid, reviewedAt: serverTimestamp(), rejectionReason: "Changed decision.", updatedAt: serverTimestamp(),
-    }));
-  });
-
-  await runTestCase("Claim Lifecycle: Rejected to approved denied", async () => {
-    const lifecycleClaimId = `claim-rejected-approved-${suffix}`;
-    await createPendingClaim(lifecycleClaimId);
-    await assertSucceeds(updateDoc(doc(admin, `claims/${lifecycleClaimId}`), {
-      status: "rejected", reviewedBy: adminUid, reviewedAt: serverTimestamp(), rejectionReason: "Insufficient evidence.", updatedAt: serverTimestamp(),
-    }));
-    await assertFails(updateDoc(doc(admin, `claims/${lifecycleClaimId}`), {
-      status: "approved", reviewedBy: adminUid, reviewedAt: serverTimestamp(), rejectionReason: null, updatedAt: serverTimestamp(),
-    }));
-  });
-
-  await runTestCase("Claim Lifecycle: Non-administrator review transition denied", async () => {
-    const lifecycleClaimId = `claim-student-review-${suffix}`;
-    await createPendingClaim(lifecycleClaimId);
-    await assertFails(updateDoc(doc(studentA, `claims/${lifecycleClaimId}`), {
-      status: "approved", reviewedBy: studentAUid, reviewedAt: serverTimestamp(), rejectionReason: null, updatedAt: serverTimestamp(),
-    }));
-  });
-
-  // Phase 4.2C.5 Found-Item Finder Claim Visibility Tests
-  await runTestCase("Claim: Found item finder can read claim for their found item", async () => {
-    await assertSucceeds(getDoc(doc(studentB, `claims/${claimId}`)));
-  });
-
-  await runTestCase("Claim: Found item finder can list claims for their found item", async () => {
-    const q = query(collection(studentB, "claims"), where("foundItemId", "==", foundItemId));
-    await assertSucceeds(getDocs(q));
-  });
-
-  await runTestCase("Claim: Uninvolved student reading claim for item denied", async () => {
-    await assertFails(getDoc(doc(studentC, `claims/${claimId}`)));
-  });
-
-  await runTestCase("Claim: Finder of a different found item reading claim denied", async () => {
-    const otherFoundId = `found-other-${suffix}`;
-    await setDoc(doc(studentC, `foundItems/${otherFoundId}`), {
-      id: otherFoundId,
-      finderId: studentCUid,
-      itemName: "Other Found Bottle",
-      category: "Accessories",
-      description: "Green bottle",
-      color: "Green",
-      brand: "Hydro",
-      dateFound: "2026-08-18",
-      locationFound: "Gym",
-      imageUrl: null,
-      keywords: ["bottle"],
-      status: "active",
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
+  }
+  for (const linked of [false, true]) {
+    await runTestCase(`Claim: Owner resubmits ${linked ? "linked" : "legacy"} claim`, async () => {
+      await seedClaim(linked ? { matchId } : {});
+      await assertSucceeds(updateDoc(doc(studentA, `claims/${claimId}`), resubmission));
     });
-
-    const otherClaimId = `claim-other-${suffix}`;
-    await setDoc(doc(studentA, `claims/${otherClaimId}`), {
-      id: otherClaimId,
-      foundItemId: otherFoundId,
-      claimantId: studentAUid,
-      proofText: "My green bottle",
-      proofImageUrls: [],
-      status: "pending",
-      reviewedBy: null,
-      reviewedAt: null,
-      rejectionReason: null,
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
+  }
+  for (const status of ["pending", "approved", "rejected"]) {
+    await runTestCase(`Claim: Cannot resubmit ${status} claim`, async () => {
+      await seedClaim({ status });
+      await assertFails(updateDoc(doc(studentA, `claims/${claimId}`), resubmission));
     });
-
-    await assertFails(getDoc(doc(studentB, `claims/${otherClaimId}`)));
-  });
-
-  await runTestCase("Claim: Found item finder updating claim denied", async () => {
-    await assertFails(
-      updateDoc(doc(studentB, `claims/${claimId}`), {
-        proofText: "Unauthorized finder edit attempt",
-        updatedAt: serverTimestamp(),
-      }),
-    );
+  }
+  for (const [label, changes] of [
+    ["empty proof", { proofText: "" }], ["invalid proof", { proofText: 1 }],
+    ["invalid image", { proofImageUrls: ["ok", 42] }], ["changed owner", { claimantId: studentBUid }],
+    ["changed item", { foundItemId: "other" }], ["changed match", { matchId: "other" }],
+    ["changed creation time", { createdAt: serverTimestamp() }], ["reviewer retained", { reviewedBy: adminUid }],
+    ["review time retained", { reviewedAt: serverTimestamp() }], ["extra field", { extra: true }],
+    ["changed ID", { id: "other" }], ["backdated update", { updatedAt: new Date(0) }],
+  ]) {
+    await runTestCase(`Claim: Resubmission rejects ${label}`, async () => {
+      await seedClaim({ matchId });
+      await assertFails(updateDoc(doc(studentA, `claims/${claimId}`), { ...resubmission, ...changes }));
+    });
+  }
+  for (const actor of [studentB, studentC, admin, unauthenticated]) {
+    await runTestCase("Claim: Non-owner resubmission denied", async () => {
+      await seedClaim();
+      await assertFails(updateDoc(doc(actor, `claims/${claimId}`), resubmission));
+    });
+  }
+  for (const status of ["claimed", "returned", "archived"]) {
+    await runTestCase(`Claim: Resubmission blocked for ${status} item`, async () => {
+      await seedClaim();
+      await environment.withSecurityRulesDisabled(async (context) => {
+        await context.firestore().doc(`foundItems/${foundItemId}`).update({ status });
+      });
+      await assertFails(updateDoc(doc(studentA, `claims/${claimId}`), resubmission));
+    });
+  }
+  await runTestCase("Claim: Physical deletion denied", async () => {
+    await assertFails(deleteDoc(doc(admin, `claims/${claimId}`)));
   });
 
   // ==========================================

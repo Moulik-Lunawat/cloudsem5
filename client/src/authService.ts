@@ -14,12 +14,13 @@ export type AuthService = {
   readonly currentUser: User | null;
   onStateChanged(listener: (user: User | null) => void): () => void;
   signIn(): Promise<User>;
+  initializeProfile(): Promise<void>;
   signOut(): Promise<void>;
 };
 
 /**
- * UI-independent authentication boundary for the future React application.
- * The callable function creates a profile from Auth data after Google sign-in.
+ * Authentication establishes identity. AuthProvider gates application access
+ * until profile initialization succeeds, including for restored sessions.
  */
 export function createAuthService(auth: Auth, functions: Functions): AuthService {
   const googleProvider = new GoogleAuthProvider();
@@ -34,8 +35,10 @@ export function createAuthService(auth: Auth, functions: Functions): AuthService
     },
     async signIn() {
       const result = await signInWithPopup(auth, googleProvider);
-      await initializeProfile();
       return result.user;
+    },
+    async initializeProfile() {
+      await initializeProfile();
     },
     signOut: () => signOut(auth),
   };

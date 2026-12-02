@@ -1,6 +1,8 @@
 import type { Timestamp } from "firebase/firestore";
 
 export type NotificationType =
+  | "CLAIM_DISPUTED"
+  | "CLAIM_REVIEW_REQUIRED"
   | "MATCH_FOUND"
   | "CLAIM_APPROVED"
   | "CLAIM_REJECTED"

@@ -9,12 +9,17 @@ export type ClaimStatus =
 export interface Claim {
   id: string;
   foundItemId: string;
+  matchId?: string;
   claimantId: string;
+  reviewMode?: "admin" | "finder";
+  finderId?: string;
+  dispute?: { reason: string; reportedBy: string };
   proofText: string;
   proofImageUrls: string[];
   status: ClaimStatus;
   reviewedBy: string | null;
   reviewedAt: Timestamp | null;
+  returnedAt?: Timestamp;
   rejectionReason: string | null;
   createdAt: Timestamp;
   updatedAt: Timestamp;

@@ -1,3 +1,5 @@
+import { httpsCallable } from "firebase/functions";
+import { functions } from "../../firebase.js";
 import type { Auth } from "firebase/auth";
 import {
   collection,
@@ -7,10 +9,8 @@ import {
   orderBy,
   query,
   serverTimestamp,
-  setDoc,
   updateDoc,
   where,
-  writeBatch,
   type Firestore,
   type QueryConstraint,
 } from "firebase/firestore";
@@ -22,35 +22,36 @@ import type {
 
 const COLLECTION_NAME = "claims";
 
-export async function createClaim(
+export async function resubmitClaim(
   db: Firestore,
   auth: Auth,
-  input: CreateClaimInput,
-): Promise<string> {
-  const user = auth.currentUser;
-  if (!user) {
-    throw new Error("User is not authenticated.");
-  }
+  claimId: string,
+  proofText: string,
+): Promise<void> {
+  if (!auth.currentUser) throw new Error("User is not authenticated.");
+  const proof = proofText.trim();
+  if (!proof) throw new Error("Please provide ownership proof.");
 
-  const newRef = doc(collection(db, COLLECTION_NAME));
-  const timestamp = serverTimestamp();
-
-  const claimData = {
-    ...input,
-    id: newRef.id,
-    claimantId: user.uid,
-    status: "pending" as const,
+  // Rules enforce ownership, the current review state, and item eligibility.
+  await updateDoc(doc(db, COLLECTION_NAME, claimId), {
+    proofText: proof,
+    status: "pending",
     reviewedBy: null,
     reviewedAt: null,
     rejectionReason: null,
-    createdAt: timestamp,
-    updatedAt: timestamp,
-  };
-
-  await setDoc(newRef, claimData);
-  return newRef.id;
+    updatedAt: serverTimestamp(),
+  });
 }
 
+export async function createClaim(
+  _db: Firestore,
+  auth: Auth,
+  input: CreateClaimInput,
+): Promise<string> {
+  if (!auth.currentUser) throw new Error("User is not authenticated.");
+  const result = await httpsCallable<CreateClaimInput, { claimId: string }>(functions, "submitClaim")(input);
+  return result.data.claimId;
+}
 export async function getClaim(
   db: Firestore,
   claimId: string,
@@ -108,105 +109,18 @@ export async function getAllClaims(
 }
 
 export async function reviewClaim(
-  db: Firestore,
+  _db: Firestore,
   auth: Auth,
   claimId: string,
-  status: Extract<
-    ClaimStatus,
-    "approved" | "rejected" | "more_proof_required"
-  >,
+  status: Extract<ClaimStatus, "approved" | "rejected" | "more_proof_required">,
   rejectionReason?: string,
+  matchId?: string,
+  verification?: { identityChecked: boolean; ownershipChecked: boolean; note: string },
 ): Promise<void> {
-  const user = auth.currentUser;
+  if (!auth.currentUser) throw new Error("User is not authenticated.");
+  await httpsCallable(functions, "reviewItemClaim")({ claimId, status, rejectionReason: rejectionReason ?? null, matchId: matchId ?? null, verification: verification ?? null });
+}
 
-  if (!user) {
-    throw new Error("User is not authenticated.");
-  }
-
-  const claimRef = doc(db, COLLECTION_NAME, claimId);
-  const claimSnap = await getDoc(claimRef);
-
-  if (!claimSnap.exists()) {
-    throw new Error("Claim not found.");
-  }
-
-  const claim = claimSnap.data() as Claim;
-
-  const trimmedReason = rejectionReason?.trim() || "";
-
-  if (status === "rejected" && !trimmedReason) {
-    throw new Error("A rejection reason is required.");
-  }
-
-  const notificationRef = doc(collection(db, "notifications"));
-  const adminLogRef = doc(collection(db, "adminLogs"));
-
-  const notificationType =
-    status === "approved"
-      ? "CLAIM_APPROVED"
-      : status === "rejected"
-        ? "CLAIM_REJECTED"
-        : "MORE_PROOF_REQUIRED";
-
-  const notificationTitle =
-    status === "approved"
-      ? "Claim approved"
-      : status === "rejected"
-        ? "Claim rejected"
-        : "More proof required";
-
-  const notificationMessage =
-    status === "approved"
-      ? "Your claim has been approved by an administrator."
-      : status === "rejected"
-        ? `Your claim was rejected. Reason: ${trimmedReason}`
-        : "An administrator needs more proof before your claim can be approved.";
-
-  const action =
-    status === "approved"
-      ? "CLAIM_APPROVED"
-      : status === "rejected"
-        ? "CLAIM_REJECTED"
-        : "MORE_PROOF_REQUIRED";
-
-  const batch = writeBatch(db);
-
-  batch.update(claimRef, {
-    status,
-    reviewedBy: user.uid,
-    reviewedAt: serverTimestamp(),
-    rejectionReason:
-      status === "rejected" ? trimmedReason : null,
-    updatedAt: serverTimestamp(),
-  });
-
-  batch.set(notificationRef, {
-    id: notificationRef.id,
-    recipientId: claim.claimantId,
-    type: notificationType,
-    title: notificationTitle,
-    message: notificationMessage,
-    read: false,
-    createdAt: serverTimestamp(),
-    relatedItemId: claim.foundItemId,
-    relatedMatchId: null,
-    relatedClaimId: claimId,
-  });
-
-  batch.set(adminLogRef, {
-    id: adminLogRef.id,
-    adminId: user.uid,
-    action,
-    targetType: "claim",
-    targetId: claimId,
-    createdAt: serverTimestamp(),
-    details: {
-      claimantId: claim.claimantId,
-      foundItemId: claim.foundItemId,
-      rejectionReason:
-        status === "rejected" ? trimmedReason : null,
-    },
-  });
-
-  await batch.commit();
+export async function confirmReturn(claimId: string, matchId?: string): Promise<void> {
+  await httpsCallable(functions, "confirmItemReturn")({ claimId, matchId: matchId ?? null });
 }

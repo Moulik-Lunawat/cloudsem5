@@ -6,8 +6,9 @@ import {
   Search,
 } from "lucide-react";
 import { auth, db } from "../../firebase.js";
-import { getMyClaims } from "../../services/firestore/claims.js";
+import { getMyClaims, resubmitClaim } from "../../services/firestore/claims.js";
 import type { Claim } from "../../types/claim.js";
+import FinderReviews, { DisputeAction } from "./FinderReviews.js";
 
 function formatDate(value: unknown) {
   if (!value) return "Date not available";
@@ -51,6 +52,27 @@ export default function ClaimsPage() {
 
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [proofText, setProofText] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState<string | null>(null);
+  const [success, setSuccess] = useState<string | null>(null);
+
+  async function submitProof(claimId: string) {
+    setSubmitting(true);
+    setSubmitError(null);
+    setSuccess(null);
+    try {
+      await resubmitClaim(db, auth, claimId, proofText);
+      setEditingId(null);
+      setSuccess("Updated proof submitted. Your claim is awaiting review.");
+      await loadClaims();
+    } catch {
+      setSubmitError("Unable to submit proof. The claim or item may no longer be eligible. Refresh your claims and try again.");
+    } finally {
+      setSubmitting(false);
+    }
+  }
 
   async function loadClaims() {
     setLoading(true);
@@ -108,12 +130,13 @@ export default function ClaimsPage() {
 
   return (
     <section className="page-section claims-page">
+      <FinderReviews />
       <div className="page-header">
         <div>
           <p className="eyebrow">Your requests</p>
           <h1>My Claims</h1>
           <p className="page-description">
-            Track the claims you have submitted for found items.
+            Track your ownership claims. Finder verification requests appear above.
           </p>
         </div>
       </div>
@@ -139,17 +162,19 @@ export default function ClaimsPage() {
           <option value="pending">Pending</option>
           <option value="approved">Approved</option>
           <option value="rejected">Rejected</option>
+          <option value="more_proof_required">More proof required</option>
         </select>
       </div>
 
-      {error && <div className="page-error">{error}</div>}
+      {success && <p role="status">{success}</p>}
+      {error && <div className="page-error" role="alert">{error}<button type="button" onClick={() => void loadClaims()}>Retry</button></div>}
 
       {loading ? (
         <div className="empty-state">
           <div className="loading-spinner" />
           <p>Loading your claims...</p>
         </div>
-      ) : filteredClaims.length === 0 ? (
+      ) : error ? null : filteredClaims.length === 0 ? (
         <div className="empty-state">
           <div className="empty-state-icon">
             <ClipboardList size={28} />
@@ -225,6 +250,37 @@ export default function ClaimsPage() {
                       <strong>Rejection reason:</strong>{" "}
                       {rejectionReason}
                     </div>
+                  )}
+                  <p><strong>Your proof:</strong> {claim.proofText}</p>
+                  <p>Reviewer: {claim.reviewMode === "finder" && !claim.dispute ? "Finder" : "Administrator"}</p>
+                  <DisputeAction claim={claim} onDone={() => void loadClaims()} />
+                  {status === "more_proof_required" && (
+                    editingId === claim.id ? (
+                      <form onSubmit={(event) => { event.preventDefault(); void submitProof(claim.id); }}>
+                        <label htmlFor={`proof-${claim.id}`}>Add identifying details to your ownership proof</label>
+                        <textarea
+                          id={`proof-${claim.id}`}
+                          className="claim-proof-input"
+                          rows={5}
+                          required
+                          disabled={submitting}
+                          value={proofText}
+                          onChange={(event) => setProofText(event.target.value)}
+                        />
+                        {submitError && <div className="page-error" role="alert">{submitError}</div>}
+                        <button className="primary-button" disabled={submitting || !proofText.trim()} type="submit">
+                          {submitting ? "Submitting..." : "Submit updated proof"}
+                        </button>
+                        <button className="secondary-button" disabled={submitting} type="button" onClick={() => setEditingId(null)}>Cancel</button>
+                      </form>
+                    ) : (
+                      <button className="primary-button" disabled={submitting} type="button" onClick={() => {
+                        setEditingId(claim.id);
+                        setProofText(claim.proofText);
+                        setSubmitError(null);
+                        setSuccess(null);
+                      }}>Provide more proof</button>
+                    )
                   )}
                 </div>
               </article>

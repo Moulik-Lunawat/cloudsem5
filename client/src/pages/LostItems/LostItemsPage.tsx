@@ -1,3 +1,5 @@
+import ReportPhoto from "../../components/ReportPhoto.js";
+import { uploadReportPhoto } from "../../services/reportImages.js";
 import { FormEvent, useEffect, useMemo, useState } from "react";
 import {
   CalendarDays,
@@ -10,6 +12,8 @@ import {
 import { auth, db } from "../../firebase.js";
 import {
   createLostItem,
+  updateLostItem,
+  archiveLostItem,
   getMyLostItems,
 } from "../../services/firestore/lostItems.js";
 import type { LostItem } from "../../types/lostItem.js";
@@ -51,6 +55,10 @@ export default function LostItemsPage() {
 
   const [showForm, setShowForm] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [editingItem, setEditingItem] = useState<LostItem | null>(null);
+  const [archiveId, setArchiveId] = useState<string | null>(null);
+  const [formError, setFormError] = useState<string | null>(null);
+  const [success, setSuccess] = useState<string | null>(null);
 
   const [itemName, setItemName] = useState("");
   const [category, setCategory] = useState("");
@@ -59,6 +67,9 @@ export default function LostItemsPage() {
   const [brand, setBrand] = useState("");
   const [dateLost, setDateLost] = useState("");
   const [locationLost, setLocationLost] = useState("");
+  const [photo, setPhoto] = useState<File | null>(null);
+  const [uploadedPhoto, setUploadedPhoto] = useState<string | null>(null);
+  const [reviewMode, setReviewMode] = useState<"admin" | "finder">("admin");
   const [keywords, setKeywords] = useState("");
 
   async function loadItems() {
@@ -111,6 +122,11 @@ export default function LostItemsPage() {
   }, [items, search, statusFilter]);
 
   function resetForm() {
+    setPhoto(null);
+    setUploadedPhoto(null);
+    setEditingItem(null);
+    setReviewMode("admin");
+    setFormError(null);
     setItemName("");
     setCategory("");
     setDescription("");
@@ -128,6 +144,40 @@ export default function LostItemsPage() {
     resetForm();
   }
 
+
+  function editItem(item: LostItem) {
+    setPhoto(null);
+    setUploadedPhoto(null);
+    setEditingItem(item);
+    setReviewMode(item.reviewMode ?? "admin");
+    setFormError(null);
+    setItemName(item.itemName);
+    setCategory(item.category);
+    setDescription(item.description);
+    setColor(item.color);
+    setBrand(item.brand);
+    setDateLost(item.dateLost);
+    setLocationLost(item.locationLost);
+    setKeywords(item.keywords.join(", "));
+    setShowForm(true);
+  }
+
+  async function handleArchive(item: LostItem) {
+    setSaving(true);
+    setError(null);
+    setSuccess(null);
+    try {
+      await archiveLostItem(db, item.id);
+      setArchiveId(null);
+      setSuccess("Report archived. Its history is retained and it is no longer available for matching.");
+      await loadItems();
+    } catch {
+      setError("Unable to archive this report. It may no longer be active. Refresh the page and try again.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
 
@@ -140,7 +190,12 @@ export default function LostItemsPage() {
         .map((keyword) => keyword.trim().toLowerCase())
         .filter(Boolean);
 
-      await createLostItem(db, auth, {
+      let imageUrl = uploadedPhoto ?? editingItem?.imageUrl ?? null;
+      if (photo && !uploadedPhoto) {
+        imageUrl = await uploadReportPhoto(photo);
+        setUploadedPhoto(imageUrl);
+      }
+      const input = {
         itemName: itemName.trim(),
         category,
         description: description.trim(),
@@ -148,15 +203,23 @@ export default function LostItemsPage() {
         brand: brand.trim(),
         dateLost,
         locationLost: locationLost.trim(),
-        imageUrl: null,
+        imageUrl,
         keywords: keywordList,
-      });
+      };
+      setFormError(null);
+      if (editingItem) {
+        await updateLostItem(db, editingItem.id, input);
+      } else {
+        await createLostItem(db, auth, { ...input, reviewMode });
+      }
+      setSuccess(editingItem ? "Report updated. Matching will refresh shortly." : "Report submitted.");
 
-      closeForm();
+      setShowForm(false);
+      resetForm();
       await loadItems();
     } catch (err) {
       console.error(err);
-      setError("Unable to create the lost item report.");
+      setFormError(err instanceof Error && photo ? err.message : editingItem ? "Unable to update this report. It may no longer be active. Close and refresh to check its status." : "Unable to create the lost item report. Check the required fields and try again.");
     } finally {
       setSaving(false);
     }
@@ -176,7 +239,7 @@ export default function LostItemsPage() {
         <button
           type="button"
           className="primary-button"
-          onClick={() => setShowForm(true)}
+          disabled={saving} onClick={() => { resetForm(); setSuccess(null); setShowForm(true); }}
         >
           <Plus size={18} />
           Report lost item
@@ -208,7 +271,8 @@ export default function LostItemsPage() {
         </select>
       </div>
 
-      {error && <div className="page-error">{error}</div>}
+      {success && <p role="status">{success}</p>}
+      {error && <div className="page-error" role="alert">{error}</div>}
 
       {loading ? (
         <div className="empty-state">
@@ -237,7 +301,7 @@ export default function LostItemsPage() {
             <button
               type="button"
               className="primary-button"
-              onClick={() => setShowForm(true)}
+              disabled={saving} onClick={() => { resetForm(); setSuccess(null); setShowForm(true); }}
             >
               <Plus size={18} />
               Report lost item
@@ -268,6 +332,7 @@ export default function LostItemsPage() {
                   </span>
                 </div>
 
+                <p>Claim verification: {item.reviewMode === "finder" ? "Finder (admin only for disputes)" : "Administrator"}</p>
                 <p className="lost-item-description">
                   {item.description}
                 </p>
@@ -290,6 +355,24 @@ export default function LostItemsPage() {
                     {item.brand && <span>Brand: {item.brand}</span>}
                   </div>
                 )}
+
+                {item.status === "active" && (
+                  archiveId === item.id ? (
+                    <div>
+                      <p>Archive this report? It will no longer be available for matching or claim approval.</p>
+                      <div className="form-actions">
+                        <button type="button" className="secondary-button" disabled={saving} onClick={() => setArchiveId(null)}>Cancel archive</button>
+                        <button type="button" className="primary-button" disabled={saving} onClick={() => void handleArchive(item)}>{saving ? "Archiving..." : "Confirm archive"}</button>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="form-actions">
+                      <button type="button" className="secondary-button" disabled={saving} onClick={() => editItem(item)}>Edit report</button>
+                      <button type="button" className="secondary-button" disabled={saving} onClick={() => { setArchiveId(item.id); setSuccess(null); }}>Archive report</button>
+                    </div>
+                  )
+                )}
+
               </div>
             </article>
           ))}
@@ -304,8 +387,8 @@ export default function LostItemsPage() {
           >
             <div className="modal-header">
               <div>
-                <p className="eyebrow">New report</p>
-                <h2>Report a lost item</h2>
+                <p className="eyebrow">{editingItem ? "Edit report" : "New report"}</p>
+                <h2>{editingItem ? "Edit lost item" : "Report a lost item"}</h2>
               </div>
 
               <button
@@ -320,6 +403,15 @@ export default function LostItemsPage() {
             </div>
 
             <form className="lost-item-form" onSubmit={handleSubmit}>
+              {formError && <div className="page-error" role="alert">{formError}</div>}
+              <label>Do you want administrator involvement?
+                <select value={reviewMode} disabled={saving || !!editingItem} onChange={event => setReviewMode(event.target.value as "admin" | "finder")}>
+                  <option value="admin">Yes ? administrator verifies ownership and confirms return</option>
+                  <option value="finder">No ? finder verifies ownership and confirms return</option>
+                </select>
+                <small>This choice is fixed when you submit the report. Either participant can request administrator help if a dispute arises. Ownership proof is required in both options.</small>
+              </label>
+              <ReportPhoto file={photo} existingUrl={editingItem?.imageUrl ?? null} disabled={saving} onChange={(file) => { setPhoto(file); setUploadedPhoto(null); }} />
               <div className="form-grid">
                 <label>
                   Item name
@@ -339,6 +431,7 @@ export default function LostItemsPage() {
                     onChange={(event) => setCategory(event.target.value)}
                   >
                     <option value="">Select category</option>
+                    {category && !categories.includes(category) && <option value={category}>{category}</option>}
                     {categories.map((option) => (
                       <option key={option} value={option}>
                         {option}
@@ -426,7 +519,7 @@ export default function LostItemsPage() {
                   className="primary-button"
                   disabled={saving}
                 >
-                  {saving ? "Submitting..." : "Submit report"}
+                  {saving ? "Saving..." : editingItem ? "Save changes" : "Submit report"}
                 </button>
               </div>
             </form>

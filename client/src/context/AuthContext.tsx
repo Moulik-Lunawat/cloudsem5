@@ -13,6 +13,8 @@ import { authService } from "../authService.js";
 type AuthContextValue = {
   user: User | null;
   loading: boolean;
+  error: string | null;
+  retryProfile: () => void;
   signIn: () => Promise<User>;
   signOut: () => Promise<void>;
 };
@@ -24,26 +26,51 @@ type AuthProviderProps = {
 };
 
 export function AuthProvider({ children }: AuthProviderProps) {
-  const [user, setUser] = useState<User | null>(authService.currentUser);
+  const [user, setUser] = useState<User | null>(null);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
+    let active = true;
+    let revision = 0;
     const unsubscribe = authService.onStateChanged((nextUser) => {
-      setUser(nextUser);
-      setLoading(false);
+      const currentRevision = ++revision;
+      setUser(null);
+      setError(null);
+      setLoading(Boolean(nextUser));
+      if (!nextUser) return;
+
+      void authService.initializeProfile().then(() => {
+        if (active && currentRevision === revision) {
+          setUser(nextUser);
+          setLoading(false);
+        }
+      }).catch((cause: unknown) => {
+        console.error("Unable to initialize your profile.", cause);
+        if (active && currentRevision === revision) {
+          setError("We couldn't prepare your account. Please retry or sign out.");
+          setLoading(false);
+        }
+      });
     });
 
-    return unsubscribe;
-  }, []);
+    return () => {
+      active = false;
+      unsubscribe();
+    };
+  }, [attempt]);
 
   const value = useMemo<AuthContextValue>(
     () => ({
       user,
       loading,
+      error,
+      retryProfile: () => setAttempt((value) => value + 1),
       signIn: authService.signIn,
       signOut: authService.signOut,
     }),
-    [user, loading],
+    [user, loading, error],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

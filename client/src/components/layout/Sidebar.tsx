@@ -1,5 +1,6 @@
 import {
   Bell,
+  MessageCircle,
   ClipboardList,
   FileSearch,
   FolderSearch,
@@ -13,6 +14,12 @@ import { NavLink } from "react-router-dom";
 import { useAuth } from "../../context/AuthContext.js";
 
 const navigation = [
+  { label: "Messages & contact", path: "/messages", icon: MessageCircle },
+  {
+    label: "Browse reports",
+    path: "/browse",
+    icon: FileSearch,
+  },
   {
     label: "Dashboard",
     path: "/",

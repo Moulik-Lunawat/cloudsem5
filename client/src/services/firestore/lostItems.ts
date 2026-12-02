@@ -93,6 +93,15 @@ export async function updateLostItem(
   }));
 }
 
+export async function archiveLostItem(db: Firestore, itemId: string): Promise<void> {
+  validateLostItemId(itemId);
+  // Rules require the current report to be active and the caller to own it (or be admin).
+  await withDataLayerError(updateDoc(doc(db, COLLECTION_NAME, itemId), {
+    status: "archived",
+    updatedAt: serverTimestamp(),
+  }));
+}
+
 export async function getMyLostItems(
   db: Firestore,
   auth: Auth,

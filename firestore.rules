@@ -7,7 +7,14 @@ service cloud.firestore {
     }
 
     function isAdmin() {
-      return signedIn() && request.auth.token.admin == true;
+      return signedIn() && request.auth.token.admin == true
+        && (!exists(/databases/$(database)/documents/adminAccess/$(request.auth.uid))
+          || get(/databases/$(database)/documents/adminAccess/$(request.auth.uid)).data.active == true);
+    }
+
+    function mediaWritable() {
+      return !exists(/databases/$(database)/documents/mediaMaintenance/current)
+        || get(/databases/$(database)/documents/mediaMaintenance/current).data.locked != true;
     }
 
     function isStringList(val) {
@@ -97,7 +104,7 @@ service cloud.firestore {
       allow get: if signedIn() && (request.auth.uid == userId || isAdmin());
       allow list: if isAdmin();
 
-      allow update: if signedIn()
+      allow update: if signedIn() && mediaWritable()
         && request.auth.uid == userId
         && request.resource.data.diff(resource.data).affectedKeys()
           .hasOnly(["name", "department", "photoURL", "updatedAt"])
@@ -111,8 +118,8 @@ service cloud.firestore {
     match /lostItems/{itemId} {
       allow get, list: if signedIn();
 
-      allow create: if signedIn()
-        && request.resource.data.keys().hasOnly(["id", "ownerId", "itemName", "category", "description", "color", "brand", "dateLost", "locationLost", "imageUrl", "keywords", "status", "createdAt", "updatedAt"])
+      allow create: if signedIn() && mediaWritable()
+        && request.resource.data.keys().hasOnly(["reviewMode", "id", "ownerId", "itemName", "category", "description", "color", "brand", "dateLost", "locationLost", "imageUrl", "keywords", "status", "createdAt", "updatedAt"])
         && request.resource.data.keys().hasAll(["id", "ownerId", "itemName", "category", "description", "color", "brand", "dateLost", "locationLost", "keywords", "status", "createdAt", "updatedAt"])
         && request.resource.data.id == itemId
         && request.resource.data.ownerId == request.auth.uid
@@ -125,11 +132,12 @@ service cloud.firestore {
         && request.resource.data.locationLost is string
         && (request.resource.data.imageUrl == null || request.resource.data.imageUrl is string)
         && isStringList(request.resource.data.keywords)
+        && (!("reviewMode" in request.resource.data) || request.resource.data.reviewMode in ["admin", "finder"])
         && request.resource.data.status == "active"
         && request.resource.data.createdAt == request.time
         && request.resource.data.updatedAt == request.time;
 
-      allow update: if signedIn()
+      allow update: if signedIn() && mediaWritable()
         && (resource.data.ownerId == request.auth.uid || isAdmin())
         && (
           (
@@ -151,7 +159,7 @@ service cloud.firestore {
             && isStringList(request.resource.data.keywords)
             && request.resource.data.updatedAt == request.time
           ) || (
-            request.resource.data.keys().hasOnly(["id", "ownerId", "itemName", "category", "description", "color", "brand", "dateLost", "locationLost", "imageUrl", "keywords", "status", "createdAt", "updatedAt"])
+            request.resource.data.keys().hasOnly(["reviewMode", "id", "ownerId", "itemName", "category", "description", "color", "brand", "dateLost", "locationLost", "imageUrl", "keywords", "status", "createdAt", "updatedAt"])
             && request.resource.data.diff(resource.data).affectedKeys().hasOnly(["status", "updatedAt"])
             && request.resource.data.id == resource.data.id
             && request.resource.data.ownerId == resource.data.ownerId
@@ -168,7 +176,7 @@ service cloud.firestore {
     match /foundItems/{itemId} {
       allow get, list: if signedIn();
 
-      allow create: if signedIn()
+      allow create: if signedIn() && mediaWritable()
         && request.resource.data.keys().hasOnly(["id", "finderId", "itemName", "category", "description", "color", "brand", "dateFound", "locationFound", "imageUrl", "keywords", "status", "createdAt", "updatedAt"])
         && request.resource.data.keys().hasAll(["id", "finderId", "itemName", "category", "description", "color", "brand", "dateFound", "locationFound", "keywords", "status", "createdAt", "updatedAt"])
         && request.resource.data.id == itemId
@@ -186,7 +194,7 @@ service cloud.firestore {
         && request.resource.data.createdAt == request.time
         && request.resource.data.updatedAt == request.time;
 
-      allow update: if signedIn()
+      allow update: if signedIn() && mediaWritable()
         && (resource.data.finderId == request.auth.uid || isAdmin())
         && (
           (
@@ -245,39 +253,20 @@ service cloud.firestore {
         && request.resource.data.createdAt == request.time
         && request.resource.data.updatedAt == request.time;
 
-      allow update: if isAdmin()
-        && request.resource.data.keys().hasOnly(["id", "lostItemId", "foundItemId", "score", "matchingFactors", "status", "createdAt", "updatedAt"])
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(["status", "updatedAt"])
-        && request.resource.data.id == resource.data.id
-        && request.resource.data.lostItemId == resource.data.lostItemId
-        && request.resource.data.foundItemId == resource.data.foundItemId
-        && request.resource.data.score == resource.data.score
-        && request.resource.data.matchingFactors == resource.data.matchingFactors
-        && request.resource.data.createdAt == resource.data.createdAt
-        && (
-          (resource.data.status == "pending" && request.resource.data.status in ["verified", "rejected"]) ||
-          (resource.data.status == "verified" && request.resource.data.status == "resolved")
-        )
-        && request.resource.data.updatedAt == request.time;
+      // Lifecycle transitions are atomic server operations.
+      allow update: if false;
 
       allow delete: if false;
     }
 
     match /claims/{claimId} {
-      allow create: if signedIn()
-        && request.resource.data.keys().hasOnly(["id", "foundItemId", "claimantId", "proofText", "proofImageUrls", "status", "reviewedBy", "reviewedAt", "rejectionReason", "createdAt", "updatedAt"])
-        && request.resource.data.keys().hasAll(["id", "foundItemId", "claimantId", "proofText", "proofImageUrls", "status", "createdAt", "updatedAt"])
-        && request.resource.data.id == claimId
-        && request.resource.data.claimantId == request.auth.uid
-        && request.resource.data.foundItemId is string && request.resource.data.foundItemId.size() > 0
-        && request.resource.data.proofText is string
-        && isStringList(request.resource.data.proofImageUrls)
-        && request.resource.data.status == "pending"
-        && request.resource.data.reviewedBy == null
-        && request.resource.data.reviewedAt == null
-        && request.resource.data.rejectionReason == null
-        && request.resource.data.createdAt == request.time
-        && request.resource.data.updatedAt == request.time;
+      function claimableFoundItem(itemId) {
+        return exists(/databases/$(database)/documents/foundItems/$(itemId))
+          && get(/databases/$(database)/documents/foundItems/$(itemId)).data.status in ["active", "matched"];
+      }
+
+      // Server submission enforces uniqueness and validates the linked reports.
+      allow create: if false;
 
       allow get, list: if signedIn()
         && (
@@ -286,31 +275,10 @@ service cloud.firestore {
           || request.auth.uid == get(/databases/$(database)/documents/foundItems/$(resource.data.foundItemId)).data.finderId
         );
 
-      allow update: if (
-        (
-          isAdmin()
-          && request.resource.data.keys().hasOnly(["id", "foundItemId", "claimantId", "proofText", "proofImageUrls", "status", "reviewedBy", "reviewedAt", "rejectionReason", "createdAt", "updatedAt"])
-          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(["status", "reviewedBy", "reviewedAt", "rejectionReason", "updatedAt"])
-          && request.resource.data.claimantId == resource.data.claimantId
-          && request.resource.data.foundItemId == resource.data.foundItemId
-          && request.resource.data.createdAt == resource.data.createdAt
-          && request.resource.data.id == resource.data.id
-          && resource.data.status == "pending"
-          && request.resource.data.status in ["approved", "rejected", "more_proof_required"]
-          && request.resource.data.status in ["pending", "approved", "rejected", "more_proof_required"]
-          && (
-            (request.resource.data.status == "pending" && request.resource.data.reviewedBy == null && request.resource.data.reviewedAt == null && request.resource.data.rejectionReason == null) ||
-            (request.resource.data.status == "approved" && request.resource.data.reviewedBy is string && request.resource.data.reviewedBy.size() > 0 && request.resource.data.reviewedAt is timestamp && request.resource.data.rejectionReason == null) ||
-            (request.resource.data.status == "rejected" && request.resource.data.reviewedBy is string && request.resource.data.reviewedBy.size() > 0 && request.resource.data.reviewedAt is timestamp && request.resource.data.rejectionReason is string && request.resource.data.rejectionReason.size() > 0) ||
-            (request.resource.data.status == "more_proof_required" && request.resource.data.reviewedBy is string && request.resource.data.reviewedBy.size() > 0 && request.resource.data.reviewedAt is timestamp && request.resource.data.rejectionReason == null)
-          )
-          && request.resource.data.proofText is string
-          && isStringList(request.resource.data.proofImageUrls)
-          && request.resource.data.updatedAt == request.time
-        ) || (
+      allow update: if ( (
           signedIn()
           && resource.data.claimantId == request.auth.uid
-          && request.resource.data.keys().hasOnly(["id", "foundItemId", "claimantId", "proofText", "proofImageUrls", "status", "reviewedBy", "reviewedAt", "rejectionReason", "createdAt", "updatedAt"])
+          && request.resource.data.keys().hasOnly(["reviewMode", "finderId", "dispute", "id", "matchId", "foundItemId", "claimantId", "proofText", "proofImageUrls", "status", "reviewedBy", "reviewedAt", "rejectionReason", "createdAt", "updatedAt"])
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(["status", "proofText", "proofImageUrls", "reviewedBy", "reviewedAt", "rejectionReason", "updatedAt"])
           && request.resource.data.id == resource.data.id
           && request.resource.data.claimantId == resource.data.claimantId
@@ -318,10 +286,11 @@ service cloud.firestore {
           && request.resource.data.createdAt == resource.data.createdAt
           && resource.data.status == "more_proof_required"
           && request.resource.data.status == "pending"
+          && claimableFoundItem(resource.data.foundItemId)
           && request.resource.data.reviewedBy == null
           && request.resource.data.reviewedAt == null
           && request.resource.data.rejectionReason == null
-          && request.resource.data.proofText is string
+          && request.resource.data.proofText is string && request.resource.data.proofText.size() > 0
           && isStringList(request.resource.data.proofImageUrls)
           && request.resource.data.updatedAt == request.time
         )
@@ -348,7 +317,7 @@ service cloud.firestore {
         && (!("relatedMatchId" in request.resource.data) || request.resource.data.relatedMatchId == null || request.resource.data.relatedMatchId is string)
         && (!("relatedClaimId" in request.resource.data) || request.resource.data.relatedClaimId == null || request.resource.data.relatedClaimId is string);
 
-      allow update: if signedIn()
+      allow update: if signedIn() && mediaWritable()
         && resource.data.recipientId == request.auth.uid
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(["read"])
         && request.resource.data.read is bool;
@@ -371,6 +340,19 @@ service cloud.firestore {
         && (!("details" in request.resource.data) || request.resource.data.details is map);
 
       allow update, delete: if false;
+    }
+
+    match /privateContacts/{uid} {
+      allow get: if signedIn() && request.auth.uid == uid;
+      allow list, write: if false;
+    }
+    match /conversations/{claimId} {
+      allow read: if signedIn() && request.auth.uid in resource.data.participantIds;
+      allow write: if false;
+      match /messages/{messageId} {
+        allow read: if signedIn() && request.auth.uid in get(/databases/$(database)/documents/conversations/$(claimId)).data.participantIds;
+        allow write: if false;
+      }
     }
 
     match /{document=**} {

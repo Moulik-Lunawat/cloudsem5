@@ -12,9 +12,13 @@ import { auth, db } from "../../firebase.js";
 import {
   getAllClaims,
   reviewClaim,
+  confirmReturn,
 } from "../../services/firestore/claims.js";
 import { getFoundItem } from "../../services/firestore/foundItems.js";
 import { getAdminLogs } from "../../services/firestore/adminLogs.js";
+import { getMyMatches } from "../../services/firestore/matches.js";
+import { getLostItem } from "../../services/firestore/lostItems.js";
+import type { Match } from "../../types/match.js";
 import type { Claim, ClaimStatus } from "../../types/claim.js";
 import type { FoundItem } from "../../types/foundItem.js";
 import type { AdminLog } from "../../types/adminLog.js";
@@ -23,6 +27,12 @@ type ClaimRecord = {
   claim: Claim;
   foundItem: FoundItem | null;
 };
+
+function verificationSummary(details: Record<string, unknown>): string | null {
+  const verification = details.verification;
+  if (!verification || typeof verification !== "object" || !("note" in verification) || typeof verification.note !== "string") return null;
+  return verification.note;
+}
 
 function formatDate(value: unknown) {
   if (!value) {
@@ -66,7 +76,49 @@ export default function AdminPage() {
   const [reviewing, setReviewing] = useState(false);
   const [reviewError, setReviewError] = useState<string | null>(null);
 
+  const [identityChecked, setIdentityChecked] = useState(false);
+  const [ownershipChecked, setOwnershipChecked] = useState(false);
+  const [verificationNote, setVerificationNote] = useState("");
   const [rejectionReason, setRejectionReason] = useState("");
+  const [legacyMatchId, setLegacyMatchId] = useState("");
+  const [legacyMatches, setLegacyMatches] = useState<Match[]>([]);
+
+  useEffect(() => {
+    let active = true;
+    setIdentityChecked(false);
+    setOwnershipChecked(false);
+    setVerificationNote("");
+    setLegacyMatchId("");
+    setLegacyMatches([]);
+    if (selectedClaim && !selectedClaim.claim.matchId) {
+      const claim = selectedClaim.claim;
+      void (async () => {
+        try {
+          const matches = await getMyMatches(db, auth, claim.foundItemId, false);
+          const pairs = await Promise.all(matches.map(async (match) => ({ match, lost: await getLostItem(db, match.lostItemId) })));
+          if (active) setLegacyMatches(pairs.filter(({ match, lost }) => match.status === "pending" && lost?.ownerId === claim.claimantId).map(({ match }) => match));
+        } catch {
+          if (active) setReviewError("Unable to load matches for this older claim.");
+        }
+      })();
+    }
+    return () => { active = false; };
+  }, [selectedClaim]);
+
+  async function handleReturn() {
+    if (!selectedClaim) return;
+    setReviewing(true);
+    setReviewError(null);
+    try {
+      await confirmReturn(selectedClaim.claim.id, legacyMatchId || undefined);
+      setSelectedClaim(null);
+      await loadAdminData();
+    } catch (err) {
+      setReviewError(err instanceof Error ? err.message : "Unable to confirm return.");
+    } finally {
+      setReviewing(false);
+    }
+  }
 
   useEffect(() => {
     async function checkAdminAccess() {
@@ -122,7 +174,7 @@ export default function AdminPage() {
         }),
       );
 
-      setClaims(claimRecords);
+      setClaims(claimRecords.filter(({ claim }) => claim.reviewMode !== "finder" || !!claim.dispute));
       setLogs(adminLogs);
     } catch (err) {
       console.error(err);
@@ -138,11 +190,11 @@ export default function AdminPage() {
 
   const filteredClaims = useMemo(() => {
     if (statusFilter === "all") {
-      return claims;
+      return claims.filter(({ claim }) => claim.reviewMode !== "finder" || !!claim.dispute);
     }
 
     return claims.filter(
-      ({ claim }) => claim.status === statusFilter,
+      ({ claim }) => claim.status === statusFilter && (claim.reviewMode !== "finder" || !!claim.dispute),
     );
   }, [claims, statusFilter]);
 
@@ -176,43 +228,17 @@ export default function AdminPage() {
         selectedClaim.claim.id,
         status,
         rejectionReason,
+        legacyMatchId || undefined,
+        { identityChecked, ownershipChecked, note: verificationNote },
       );
 
-      const updatedClaim: Claim = {
-        ...selectedClaim.claim,
-        status,
-        reviewedBy: auth.currentUser?.uid ?? null,
-        rejectionReason:
-          status === "rejected"
-            ? rejectionReason.trim()
-            : null,
-      };
-
-      setClaims((current) =>
-        current.map((record) =>
-          record.claim.id === updatedClaim.id
-            ? {
-                ...record,
-                claim: updatedClaim,
-              }
-            : record,
-        ),
-      );
-
-      setSelectedClaim((current) =>
-        current
-          ? {
-              ...current,
-              claim: updatedClaim,
-            }
-          : null,
-      );
-
+      setSelectedClaim(null);
+      await loadAdminData();
       setRejectionReason("");
     } catch (err) {
       console.error(err);
       setReviewError(
-        "Unable to review this claim. Make sure this account has administrator permissions.",
+        err instanceof Error ? err.message : "Unable to review this claim.",
       );
     } finally {
       setReviewing(false);
@@ -445,6 +471,7 @@ export default function AdminPage() {
               <div className="admin-log-row" key={log.id}>
                 <div>
                   <strong>{log.action}</strong>
+                    {verificationSummary(log.details) && <p>Verification: {verificationSummary(log.details)}</p>}
                   <span>
                     {log.targetType}: {log.targetId}
                   </span>
@@ -562,6 +589,14 @@ export default function AdminPage() {
               </div>
             )}
 
+            {selectedClaim.claim.dispute && <p role="status">Dispute: {selectedClaim.claim.dispute.reason}</p>}
+            {selectedClaim.claim.status === "pending" && <fieldset disabled={reviewing}>
+              <legend>Ownership verification required for approval</legend>
+              <p>Matching public details is not proof. Check a receipt, serial number, device unlock, or a distinguishing detail supplied independently. Do not record full ID numbers.</p>
+              <label><input type="checkbox" checked={identityChecked} onChange={event => setIdentityChecked(event.target.checked)} /> I checked the claimant's college identity against their account.</label>
+              <label><input type="checkbox" checked={ownershipChecked} onChange={event => setOwnershipChecked(event.target.checked)} /> I checked independent evidence that this item belongs to the claimant.</label>
+              <label>Verification note<textarea maxLength={2000} value={verificationNote} onChange={event => setVerificationNote(event.target.value)} placeholder="Describe the evidence and how you checked it (minimum 20 characters)." /></label>
+            </fieldset>}
             <div className="admin-proof">
               <p className="admin-detail-label">
                 Claimant's proof
@@ -580,6 +615,16 @@ export default function AdminPage() {
               )}
             </div>
 
+            {!selectedClaim.claim.matchId && ["pending", "approved"].includes(selectedClaim.claim.status) && (
+              <label>
+                Link this older claim to the claimant's lost report
+                <select value={legacyMatchId} onChange={(event) => setLegacyMatchId(event.target.value)} disabled={reviewing}>
+                  <option value="">Select a matching lost report</option>
+                  {legacyMatches.map((match) => <option key={match.id} value={match.id}>{match.lostItemId} — score {match.score}</option>)}
+                </select>
+                {legacyMatches.length === 0 && <p>No pending match is available for this claimant. Approval or return requires a matching lost report.</p>}
+              </label>
+            )}
             {reviewError && (
               <div className="page-error">
                 {reviewError}
@@ -630,7 +675,7 @@ export default function AdminPage() {
                   <button
                     type="button"
                     className="primary-button"
-                    disabled={reviewing}
+                    disabled={reviewing || !identityChecked || !ownershipChecked || verificationNote.trim().length < 20}
                     onClick={() =>
                       void handleReview("approved")
                     }
@@ -651,6 +696,16 @@ export default function AdminPage() {
                   )}
                 </strong>
                 .
+                {selectedClaim.claim.status === "approved" && (
+                  selectedClaim.foundItem?.status === "returned" ? <p>Return confirmed.</p> : (
+                    <div>
+                      <p>Confirm only after the item has physically been handed back to the verified owner.</p>
+                      <button type="button" className="primary-button" disabled={reviewing || (!selectedClaim.claim.matchId && !legacyMatchId)} onClick={() => void handleReturn()}>
+                        {reviewing ? "Saving..." : "Confirm return"}
+                      </button>
+                    </div>
+                  )
+                )}
               </div>
             )}
           </div>

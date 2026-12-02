@@ -6,6 +6,8 @@ import { setAdministratorRole } from "./roles.js";
 import {
   onLostItemCreated,
   onFoundItemCreated,
+  onLostItemUpdated,
+  onFoundItemUpdated,
 } from "./matchingTriggers.js";
 import { onMatchCreated } from "./notificationTriggers.js";
 
@@ -36,17 +38,23 @@ export const setAdministrator = onCall(async (request) => {
     throw new HttpsError("permission-denied", "Administrator privileges are required.");
   }
 
-  const { uid, isAdmin } = request.data as { uid?: unknown; isAdmin?: unknown };
-  if (typeof uid !== "string" || uid.length === 0 || typeof isAdmin !== "boolean") {
+  const { uid, isAdmin } = request.data ?? {};
+  if (typeof uid !== "string" || uid.length === 0 || uid.length > 128 || uid.includes("/") || typeof isAdmin !== "boolean") {
     throw new HttpsError(
       "invalid-argument",
       "Expected a non-empty uid and a boolean isAdmin value.",
     );
   }
 
-  return setAdministratorRole(uid, isAdmin);
+  return setAdministratorRole(uid, isAdmin, request.auth.uid);
 });
 
-export { onLostItemCreated, onFoundItemCreated, onMatchCreated };
+export { onLostItemCreated, onFoundItemCreated, onLostItemUpdated, onFoundItemUpdated, onMatchCreated };
+export { submitClaim, reviewItemClaim, confirmItemReturn, reportClaimDispute } from "./claims.js";
 
 
+
+export { uploadReportImage } from "./images.js";
+
+export { syncMyConversations, saveContactPreferences, getChatContact, sendChatMessage } from "./chat.js";
+export { onClaimReviewNeeded } from "./claimNotifications.js";

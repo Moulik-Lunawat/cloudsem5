@@ -3425,3 +3425,59 @@ button {
     white-space: normal;
   }
 }
+.browse-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 16px;
+  margin-bottom: 24px;
+}
+
+.browse-filters label {
+  display: grid;
+  gap: 6px;
+  flex: 1 1 180px;
+  font-size: 14px;
+}
+
+.browse-filters input,
+.browse-filters select {
+  width: 100%;
+  min-width: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+}
+
+.browse-details {
+  margin-top: 16px;
+  overflow-wrap: anywhere;
+}
+
+.browse-details a {
+  display: inline-block;
+  margin-right: 16px;
+  margin-bottom: 8px;
+}
+
+/* Private handover conversations */
+.contact-settings, .private-chat { padding: 1rem; border: 1px solid var(--border); border-radius: 12px; margin-block: 1rem; min-width: 0; }
+.contact-settings summary { cursor: pointer; font-weight: 600; }
+.contact-settings fieldset { border: 0; padding: 1rem 0; display: grid; gap: 1rem; min-width: 0; }
+.contact-settings label, .private-chat form label { display: grid; gap: .5rem; }
+.contact-settings input[type=tel], .private-chat textarea { width: 100%; padding: .7rem; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--text); }
+.contact-settings .contact-consent { display: flex; align-items: flex-start; gap: .6rem; }
+.contact-consent input { width: auto; flex: none; margin-top: .25rem; }
+.chat-layout { display: grid; grid-template-columns: minmax(180px, 1fr) minmax(0, 3fr); gap: 1rem; }
+.chat-layout nav { display: flex; flex-direction: column; align-items: stretch; gap: .5rem; }
+.chat-layout nav button { white-space: normal; text-align: left; overflow-wrap: anywhere; }
+.chat-layout nav button[aria-pressed=true] { outline: 2px solid currentColor; }
+.chat-messages { list-style: none; padding: 0; max-height: 420px; overflow-y: auto; }
+.chat-messages li { padding: .8rem; margin-block: .7rem; background: var(--surface); border: 1px solid var(--border); border-radius: 8px; overflow-wrap: anywhere; }
+.chat-messages li.chat-mine { border-left: 4px solid #6366f1; }
+.chat-messages p { white-space: pre-wrap; }
+.private-chat textarea { min-height: 90px; resize: vertical; margin-bottom: .7rem; }
+@media (max-width: 700px) { .chat-layout { grid-template-columns: minmax(0,1fr); } }

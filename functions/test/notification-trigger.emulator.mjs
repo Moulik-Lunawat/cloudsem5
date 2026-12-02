@@ -149,7 +149,7 @@ try {
     assert.equal(data.recipientId, userAUid);
     assert.equal(data.type, "MATCH_FOUND");
     assert.equal(data.title, "Potential Match Found");
-    assert.ok(data.message.includes("85%"));
+    assert.ok(data.message.includes("85/100"));
     assert.equal(data.relatedItemId, null);
     assert.equal(data.relatedMatchId, matchId1);
     assert.equal(data.relatedClaimId, null);
@@ -157,8 +157,8 @@ try {
     assert.ok(data.createdAt !== undefined);
   });
 
-  // TEST 4 — Self-Match Deduplication
-  await runTestCase("TEST 4: Self-Match Deduplication", async () => {
+  // TEST 4 — Self-Match Suppression
+  await runTestCase("TEST 4: Self-Match Suppression", async () => {
     const userSelf = `userSelf-${suffix}`;
     const lostSelfId = `lost-self-${suffix}`;
     const foundSelfId = `found-self-${suffix}`;
@@ -213,9 +213,8 @@ try {
       });
     });
 
-    const notifSnap = await waitForNotificationDoc(notifSelfId);
-    assert.ok(notifSnap !== null, "Self-match notification should be created");
-    assert.equal(notifSnap.data().recipientId, userSelf);
+    const notifSnap = await waitForNotificationDoc(notifSelfId, 1200);
+    assert.equal(notifSnap, null, "Self-match notification must be suppressed");
   });
 
   // TEST 5 — Deterministic ID

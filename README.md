@@ -1,120 +1,69 @@
-# Cloud-Based Smart College Lost & Found Management System
+# Cloud-Based College Lost & Found
 
-## Current phase
+React/Vite frontend with Firebase Authentication, Firestore, Cloud Functions and Cloudinary report photos. This is the existing college project; no additional backend is required.
 
-**CURRENT PHASE: HANDOFF AT END OF PHASE 4.5D — PRODUCTION DEPLOYMENT**
+## Features and architecture
 
-Completed:
+Students sign in with Google, create/edit/archive reports, browse campus reports, review potential matches and submit private ownership evidence. The lost reporter chooses administrator or finder review when creating the report. Approval requires identity and independent ownership checks plus a recorded explanation. It is accountable human verification, not automatic identity verification.
 
-- Phase 1 — Firebase Foundation
-- Phase 2 — Authentication & Identity
-- Phase 3 — Firestore Data Model & Security
-- Phase 4.3 — Matching Engine & Event-Driven Workflows
-- Phase 4.4 — Notification Triggers
-- Phase 4.5A — Firebase Deployment Readiness Inspection
-- Phase 4.5B — Client Firebase Configuration
-- Phase 4.5C — Production Pre-Deployment Verification
-- Phase 4.5D — Production Deployment (Firestore Rules & Indexes Deployed)
+Approved participants can chat and optionally share a phone number. The call link opens a device's configured telephone handler; desktops may have none. Copy number remains available. Numbers are consent-controlled, not published on reports. Contact sharing ends when the handover closes; already viewed/copied numbers cannot be recalled.
 
-Next:
+Firestore stores reports, claims, conversations, notifications and audit information. Rules enforce ownership and constrain direct writes. Functions atomically control approval, reservations and returns. Server-only collections hold role revocation markers, role-operation intents, upload quotas, asset metadata and maintenance locks.
 
-- Phase 5 — Frontend UI Development & Firebase Integration (See `PROJECT_HANDOFF.md` for full details)
+## Matching and claims
 
-## Phase 1: Firebase foundation
+Matching normalizes names/keywords, common synonyms, brand, colour, category and location. Category contributes 30 points, item evidence up to 50, location up to 20; the candidate threshold is 50. Same-owner pairs, category/brand conflicts and missing shared identifying terms are rejected. A valid found date earlier than the loss date rejects the pair; same-day/later finds are allowed. Missing or invalid legacy dates do not supply chronological evidence. Scores are similarity heuristics, not probabilities. Photos are not analyzed by AI.
 
-This repository contains the local-first Firebase backend foundation for a future React + Vite application. Firebase Authentication, Cloud Firestore, Cloud Functions, and Cloud Storage are configured for local development with the Firebase Local Emulator Suite.
+Transitions: pending ? approved/rejected/more_proof_required. Claimants may resubmit rejected/requested proof under the existing rules. Approval reserves both reports and verifies the match. Return confirmation marks reports returned, resolves the match and closes chat.
 
-Firebase is used because the final architecture is serverless: the frontend will use the Firebase Web SDK for normal operations, while Cloud Functions will handle event-driven and privileged workflows. Firebase Storage will later hold item images.
+A participant may escalate a finder-reviewed claim. An approved but unreturned claim atomically reopens to pending, releases its reservations and closes communication access. An administrator then reviews it using the same evidence checklist. Competing approvals still require available reports. Completed returns cannot be reopened. Repeating an escalation does not undo the administrator's subsequent decision.
 
-## Phase 2: Authentication and identity
+## Local setup
 
-Phase 2 implements the Firebase Authentication architecture, Google Authentication, authentication state handling, and sign-out. Firebase Authentication establishes **identity**: its UID is the canonical user key. Authorization is separate: administrative access is determined only by the Firebase Authentication custom claim `admin: true`, never by frontend state, a client-controlled Firestore field, or browser storage.
+Use Node 22, npm and a Java runtime compatible with the installed Firebase Emulator Suite. Install the locked dependencies from the repository root, client and functions directories with `npm ci` when first setting up. Do not reinstall merely to restart development.
 
-After successful sign-in, the UI-independent `client/src/authService.ts` calls the `initializeProfile` callable Function. It reads the authenticated Firebase Auth record and creates `users/{uid}` only when absent.
+Configure `client/.env.local` with `VITE_USE_FIREBASE_EMULATORS=true` and the Firebase public client configuration for the project used by the emulator runner. Never put server secrets in VITE_ variables.
 
-`setAdministrator` is a callable Function guarded by `request.auth.token.admin == true`. It is the only role-management path and uses Firebase Admin SDK to set or remove the custom claim.
-
-## Phase 3: Firestore data model & security
-
-Phase 3 implements the Firestore database schemas, TypeScript domain types (`client/src/types/`), client Firestore service layer (`client/src/services/firestore/`), composite indexes (`firestore.indexes.json`), and Security Rules (`firestore.rules`) for all domain entities.
-
-### Domain Collections
-
-1. **`users/{uid}`**: User profiles created by Auth initialization (`uid`, `name`, `email`, `photoURL`, `department`, `role`, `createdAt`, `updatedAt`).
-2. **`lostItems/{itemId}`**: Lost item reports (`id`, `ownerId`, `itemName`, `category`, `description`, `color`, `brand`, `dateLost`, `locationLost`, `imageUrl`, `keywords`, `status`, `createdAt`, `updatedAt`).
-3. **`foundItems/{itemId}`**: Found item reports (`id`, `finderId`, `itemName`, `category`, `description`, `color`, `brand`, `dateFound`, `locationFound`, `imageUrl`, `keywords`, `status`, `createdAt`, `updatedAt`).
-4. **`matches/{matchId}`**: Match definitions between lost and found items (`id`, `lostItemId`, `foundItemId`, `score`, `matchingFactors`, `status`, `createdAt`, `updatedAt`).
-5. **`claims/{claimId}`**: Item claims submitted by claimants (`id`, `foundItemId`, `claimantId`, `proofText`, `proofImageUrls`, `status`, `reviewedBy`, `reviewedAt`, `rejectionReason`, `createdAt`, `updatedAt`).
-6. **`notifications/{notificationId}`**: User notifications (`id`, `recipientId`, `type`, `title`, `message`, `relatedItemId`, `relatedMatchId`, `relatedClaimId`, `read`, `createdAt`).
-7. **`adminLogs/{logId}`**: Audit trail records (`id`, `adminId`, `action`, `targetType`, `targetId`, `details`, `createdAt`).
-
-### Identity Model & Security Policies
-
-- **Canonical Identity**: All identity references (`ownerId`, `finderId`, `claimantId`, `recipientId`, `adminId`) strictly use Firebase Auth UIDs. Email addresses are not used as primary identity keys.
-- **Schema & Field Validation**: All write operations validate required fields, field types, enum values, map key schemas, and reject arbitrary field injection.
-- **Ownership & Status Restrictions**: Students create items with `status = "active"`. During student updates, `status` must remain `"active"`. Immutable fields (`ownerId`/`finderId`, `createdAt`, `id`) cannot be modified by students or admins.
-- **Claim Security & Admin Update Integrity**: Students create claims with `status = "pending"`. Students cannot modify claims after creation. Admin updates are strictly limited to review transition fields (`status`, `reviewedBy`, `reviewedAt`, `rejectionReason`, `updatedAt`) while preserving `claimantId`, `foundItemId`, `createdAt`, and `id`.
-- **Match Security**: Students can read match records only if they are an involved user (`ownerId` of the lost item or `finderId` of the found item). Students cannot create, update, or delete matches.
-- **Append-Only Admin Logs**: Admin logs are strictly append-only (`create`, `read` allowed for admins; `update`, `delete` denied to all). `adminId` must match the authenticated admin's UID (`request.auth.uid`).
-- **Read-Access Architecture**: Authenticated students can read/list lost and found reports to enable future item searching and discovery. Ownership is enforced for writes. Private data (`users`, `claims`, `notifications`, `adminLogs`) remains restricted to authorized owners/admins.
-- **No Physical Deletion**: Physical `delete` operations are denied (`delete: if false`) across `lostItems`, `foundItems`, `claims`, `notifications`, and `adminLogs`. Lifecycle management relies on status transitions (e.g. `archived`).
-- **Timestamps**: `serverTimestamp()` is used authoritatively for creation and update timestamps.
-
-### Offline Compatibility Design
-
-The data model avoids flags like `syncStatus` in Firestore documents. Synchronization state will be maintained locally by the client/IndexedDB offline engine in future phases, keeping server schemas clean and decoupled from transient client transport states.
-
-## Local architecture
-
-```text
-React frontend (later)
-        |
-   Firebase Web SDK
-   /       |        \
-Auth Emulator  Firestore Emulator  Storage Emulator
-                    |
-             Functions Emulator
-```
-
-## Required software
-
-- Node.js 22 for Cloud Functions runtime compatibility
-- npm
-- Java (required by Firestore Emulator)
-- Firebase CLI (provided locally by this repository)
-
-## Emulator setup & testing
-
-Install root tooling and Functions dependencies:
-
-```powershell
-npm install
-npm --prefix functions install
-```
-
-Build Functions and run TypeScript compilation checks:
-
-```powershell
+```sh
 npm run build
-npm run typecheck
+npm run emulators
+# In a second terminal:
+npm --prefix client run dev -- --host 127.0.0.1
 ```
 
-Start all emulators and execute integration tests (including Phase 3 Firestore security tests):
+The default frontend is http://127.0.0.1:5173. Emulator UI: http://127.0.0.1:4000; Auth 9099, Firestore 8083, Functions 5001, Storage 9199. Development refuses live-backend configuration. Emulator endpoints use loopback; testing from a physical phone requires an explicitly configured reachable environment or approved deployment.
 
-```powershell
-npm run emulators:check
+The normal runner imports `emulator-data` when present, autosaves periodically and requests export on exit. Use `npm run emulators:save` before stopping and wait for success. Keep a backup before important demonstrations. Abrupt termination can lose changes since the last export. Do not run tests against this saved dataset.
+
+## Testing
+
+```sh
+npm test                         # backend + frontend tests
+npm run typecheck                # backend and frontend TypeScript
+npm --prefix client run build:emulator
+npm run emulators:check          # separate disposable demo project; stop other emulators first
 ```
 
-The Emulator UI is available at `http://127.0.0.1:4000`.
+Frontend tests use the existing Node test runner and TypeScript compiler. Their configuration reuses Node types from the installed functions development dependencies; install all three dependency trees on a fresh checkout. No lint configuration is currently provided.
 
-| Service | Port |
-| --- | ---: |
-| Emulator UI | 4000 |
-| Functions | 5001 |
-| Firestore | 8083 |
-| Authentication | 9099 |
-| Storage | 9199 |
+For an already-running isolated suite, set `GCLOUD_PROJECT` to its demo project, `FIRESTORE_EMULATOR_HOST=127.0.0.1:8083`, `FIREBASE_AUTH_EMULATOR_HOST=127.0.0.1:9099`, and `FIREBASE_STORAGE_EMULATOR_HOST=127.0.0.1:9199`, then run `npm --prefix functions run test:emulator`.
 
-## Security notes
+## Photos and maintenance
 
-Phase 3 implements comprehensive Firestore Security Rules protecting data integrity, user identity, field schemas, status lifecycles, and administrative privileges. Unauthenticated access is denied across all application collections. All tests run locally within the Firebase Emulator Suite. Production deployment is intentionally not performed in Phase 3.
+Authenticated server uploads accept JPEG/PNG/WebP signatures up to 3 MB. Each user has 20 attempts per UTC day, with at least 10 seconds between attempts; failed attempts count. This limits repeated errors/abuse, but does not replace project budgets or protect against many abusive accounts. Images are public by URL: never upload identity documents or other sensitive content as report photos.
+
+Configure server-only `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY` and `CLOUDINARY_API_SECRET`. Local Functions settings belong in ignored `functions/.env.local` and `functions/.secret.local`. Production uses Firebase secrets. The asset registry retains predetermined public IDs even when provider outcome is uncertain.
+
+Archiving retains images because history still references them. Explicit orphan cleanup retains all report and claim-proof references, including archived records. See [deployment and recovery](DEPLOYMENT.md) before running cleanup. It is never automatic or a bulk deletion.
+
+## Production and evaluation
+
+See [deployment instructions](DEPLOYMENT.md) for Hosting, configuration, secrets, authorization bootstrap, billing prerequisites and recovery. `npm --prefix client run build` is guarded production mode; it intentionally fails if emulator settings remain enabled. Use the supplied production environment template.
+
+A reproducible demo uses two students and an administrator: report the same watch on the same date/location from different students, inspect the match, submit hidden identifying evidence, have the finder verify it, test chat and consent, escalate a dispute, request more proof, approve as admin, and confirm physical return. Verify notification read state and saved data after an orderly emulator restart. Test an unrelated item and an unauthorized account as negative cases.
+
+## Known limitations and current verification
+
+No image recognition, phone OTP, automatic proof of ownership, push/email notifications, or in-app voice calling. Campus browsing and candidate matching still have collection-scan costs at larger scale. Route-based loading reduces page-code loading, but the shared Firebase bundle still triggers a size warning. Existing legacy assets are not automatically registered or deleted. Historical returned claims without a return timestamp use resolved matches in dashboard counting where available.
+
+Current implementation progress, exact verification results, unfinished checks and resume instructions are maintained in [PROJECT_HANDOFF.md](PROJECT_HANDOFF.md). Emulator success is not proof of production OAuth, billing, secrets, delivery, or deployment.

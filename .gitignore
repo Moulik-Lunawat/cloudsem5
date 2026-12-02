@@ -33,3 +33,8 @@ emulator-data/
 
 # TypeScript build info
 *.tsbuildinfo
+# Firebase emulator secret overrides
+.secret.local
+
+client/.test-build/
+!client/.env.production.example

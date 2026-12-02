@@ -10,6 +10,8 @@ function getEnvVar(key: keyof ImportMetaEnv): string | undefined {
 }
 
 const useEmulators = getEnvVar("VITE_USE_FIREBASE_EMULATORS") === "true";
+if (import.meta.env.DEV && !useEmulators) throw new Error("Development requires Firebase emulators.");
+if (import.meta.env.MODE === "production" && useEmulators) throw new Error("Production cannot use Firebase emulators.");
 
 const apiKey =
   getEnvVar("VITE_FIREBASE_API_KEY") ||
