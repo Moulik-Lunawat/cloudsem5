@@ -30,9 +30,9 @@ Completed takeover tasks and remaining defects fixed:
 - Added signInWithRedirect fallback and getRedirectResult completion in client/src/authService.ts and client/src/context/AuthContext.tsx when signInWithPopup is blocked (auth/popup-blocked).
 Modified files since checkpoint 9d27fd5: firestore.rules, functions/package.json, functions/src/claimNotifications.ts, functions/src/matchingTriggers.ts, functions/src/roles.ts, functions/test/completion.emulator.mjs, package.json, client/src/authService.ts, client/src/context/AuthContext.tsx, PROJECT_HANDOFF.md.
 Remaining tasks and blockers:
-- Live Cloudinary upload/delivery/cleanup verification (Phase 3) is NOT run and requires explicit user approval before creating or deleting an external asset.
+- Live Cloudinary upload/delivery/cleanup verification (Phase 3): PASS — controlled single-asset live test via uploadReportImage (asset ec450294-adca-4e5e-b383-bd7f86c4b582) returned HTTPS delivery URL (HTTP 200, image/png), recorded imageAssets status "ready", and was cleanly destroyed on Cloudinary (result: "ok") with temporary emulator docs removed.
 - Production deployment (Phase 4) is blocked on manual operator actions: firebase login authentication, Blaze billing activation on lost-and-found-b2b5c, Firebase Hosting/OAuth authorized domain verification, setting CLOUDINARY_CLOUD_NAME in functions/.env.lost-and-found-b2b5c and Firebase secrets (CLOUDINARY_API_KEY, CLOUDINARY_API_SECRET), creating ignored client/.env.production.local from client/.env.production.example, deploying rules/indexes/storage/functions/hosting, and bootstrapping the first production administrator + adminAccess marker.
-Exact next task: Request explicit user approval for (1) controlled single-asset live Cloudinary upload/delivery/cleanup verification, and (2) production deployment prerequisites and rollout.
+Exact next task: Complete Firebase CLI login, Blaze billing, production env/secrets, and OAuth domain setup (Step 2 of deployment runbook), then deploy and run post-deployment smoke tests.
 
 ## Testing Information
 Use Node 22 (local nvm install v22.23.2), npm.cmd on Windows. Run isolated emulators with --project demo-cloudsem5-check or demo-final-verify without importing/exporting emulator-data. Never overwrite emulator-data or .firebase/watch-photo-20261201.
