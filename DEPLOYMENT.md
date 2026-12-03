@@ -76,3 +76,34 @@ The operator environment needs the three CLOUDINARY_ server values. Do not paste
 Retain the previous known working source/build and take an approved Firestore backup before production migrations. No destructive migration is required by this work. Firebase Hosting release history can restore a prior frontend release; verify API compatibility first. Redeploy known-good backend/rules from a reviewed checkout if required, preserving the newer security controls and data schema. Do not use Git reset on the user's dirty working tree.
 
 Local emulator exports are not production backups. Preserve `emulator-data` and `.firebase/watch-photo-20261201`. Use isolated demo projects for tests; never import/export tests over saved demos.
+
+---
+
+## Vercel Frontend Deployment (Firebase Spark Plan)
+
+Use [client/vercel.json](client/vercel.json) to deploy only the React + Vite frontend on the Vercel Hobby plan without modifying `firebase.json`:
+
+- **Framework Preset**: `Vite`
+- **Root Directory**: `client`
+- **Install Command**: `npm install`
+- **Build Command**: `npm run build` (`tsc -b && vite build`)
+- **Output Directory**: `dist`
+- **Node.js Version**: `22.x`
+- **SPA Routing**: Rewrites `/(.*)` to `/index.html`
+
+### Required Vercel Environment Variables (Public `VITE_` Only)
+Set these in **Vercel Project Settings -> Environment Variables** using your Firebase Web App config (never add `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET`, or Firebase Admin SDK keys):
+
+- `VITE_USE_FIREBASE_EMULATORS=false`
+- `VITE_FIREBASE_API_KEY`
+- `VITE_FIREBASE_AUTH_DOMAIN`
+- `VITE_FIREBASE_PROJECT_ID`
+- `VITE_FIREBASE_STORAGE_BUCKET`
+- `VITE_FIREBASE_MESSAGING_SENDER_ID`
+- `VITE_FIREBASE_APP_ID`
+
+### Firebase Spark Compatibility & Backend Limitations
+- **Works directly on Spark**: Google Sign-In (`firebase/auth`) and direct Firestore operations (`lostItems`, `foundItems`, `browse`, reading `matches`/`claims`/`notifications`/`conversations`, marking notifications read, and proof resubmission) once `firestore.rules` and `firestore.indexes.json` are deployed (`firebase deploy --only firestore:rules,firestore:indexes --project <project-id>`).
+- **Requires a deployed backend (unavailable on Spark without Cloud Functions)**: `initializeProfile` (note: `AuthContext` blocks the signed-in UI until `initializeProfile` succeeds), `uploadReportImage` (Cloudinary), `submitClaim`, `reviewItemClaim`, `confirmItemReturn`, `reportClaimDispute`, `syncMyConversations`, `saveContactPreferences`, `getChatContact`, `sendChatMessage`, and `setAdministrator`.
+- **Requires Firestore event triggers (not directly replaceable by Vercel Serverless Functions)**: `onLostItemCreated`, `onLostItemUpdated`, `onFoundItemCreated`, `onFoundItemUpdated`, `onMatchCreated`, and `onClaimReviewNeeded`.
+- **Authorized Domain**: Add your `*.vercel.app` domain under **Firebase Console -> Authentication -> Settings -> Authorized domains**.

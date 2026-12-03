@@ -1,5 +1,12 @@
 # Active completion handover ? 2026-12-02
 
+## Vercel preparation update - 2026-12-03
+
+Current branch: `main` (`a1a61bd` + local uncommitted object-in-image matching, `docs/`, and Vercel frontend config). Pre-Antigravity checkpoint `v0.9-codex-checkpoint` and branch `antigravity-finalization` are preserved.
+Added [client/vercel.json](client/vercel.json) (`framework: "vite"`, `installCommand: "npm install"`, `buildCommand: "npm run build"`, `outputDirectory: "dist"`, SPA rewrite `/(.*) -> /index.html`) and updated [DEPLOYMENT.md](DEPLOYMENT.md) with Vercel Hobby deployment instructions, Spark-plan compatibility, and backend dependency classification. Preserved `firebase.json` for future Firebase Hosting.
+Verification: `tsc --project client/tsconfig.json --noEmit` PASS (0 errors); `npm --prefix client test` PASS (19/19); guarded production `npm --prefix client run build` with `VITE_USE_FIREBASE_EMULATORS=false` and synthetic non-demo `VITE_FIREBASE_*` config PASS (built `client/dist`, zero Cloudinary/Admin secrets bundled; `connectLocalEmulators` remains gated by `useEmulators === false`).
+No public Vercel deployment, Git push, or production Firestore writes have been performed yet; awaiting explicit user approval.
+
 This section is authoritative. Older entries below are historical and may describe superseded behaviour.
 
 ## Project Context
