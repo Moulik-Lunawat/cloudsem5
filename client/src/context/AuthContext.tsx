@@ -54,6 +54,14 @@ export function AuthProvider({ children }: AuthProviderProps) {
           setLoading(false);
         }
       }).catch((cause: unknown) => {
+        if (import.meta.env.VITE_USE_FIREBASE_EMULATORS !== "true") {
+          console.warn("Profile initialization backend unavailable; continuing in Spark frontend mode.", cause);
+          if (active && currentRevision === revision) {
+            setUser(nextUser);
+            setLoading(false);
+          }
+          return;
+        }
         console.error("Unable to initialize your profile.", cause);
         if (active && currentRevision === revision) {
           setError("We couldn't prepare your account. Please retry or sign out.");

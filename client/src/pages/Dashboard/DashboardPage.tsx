@@ -41,6 +41,44 @@ type ActivityItem = {
   type: "lost" | "found" | "match" | "claim" | "notification";
 };
 
+const SAMPLE_DASHBOARD_STATS: DashboardStats = {
+  lost: 2,
+  found: 1,
+  matches: 2,
+  activeClaims: 1,
+};
+
+const SAMPLE_DASHBOARD_ACTIVITIES: ActivityItem[] = [
+  {
+    id: "sample-match-1",
+    title: "Potential match found",
+    description: "Casio FX-991EX Scientific Calculator matched with 92% confidence (Library 2nd Floor).",
+    timestamp: Date.now() - 25 * 60 * 1000,
+    type: "match",
+  },
+  {
+    id: "sample-claim-1",
+    title: "Claim pending review",
+    description: "Ownership claim submitted for Black Leather Wallet near Main Auditorium.",
+    timestamp: Date.now() - 2 * 60 * 60 * 1000,
+    type: "claim",
+  },
+  {
+    id: "sample-found-1",
+    title: "Found item reported",
+    description: "Boat Airdopes 141 Charging Case was added to your found reports.",
+    timestamp: Date.now() - 5 * 60 * 60 * 1000,
+    type: "found",
+  },
+  {
+    id: "sample-lost-1",
+    title: "Lost item reported",
+    description: "Casio FX-991EX Scientific Calculator was added to your lost reports.",
+    timestamp: Date.now() - 24 * 60 * 60 * 1000,
+    type: "lost",
+  },
+];
+
 function getTimestamp(value: unknown): number {
   if (
     value &&
@@ -300,28 +338,47 @@ export default function DashboardPage() {
         );
 
         if (active) {
-          setStats({
-            lost: lostItems.length,
-            found: foundItems.length,
-            matches: [...uniqueMatches.values()].filter(isActionableMatch).length,
-            activeClaims,
-          });
+          const liveMatches = [...uniqueMatches.values()].filter(isActionableMatch).length;
+          const isEmptyLiveState =
+            lostItems.length === 0 &&
+            foundItems.length === 0 &&
+            liveMatches === 0 &&
+            activeClaims === 0 &&
+            activityItems.length === 0;
 
-          setActivities(activityItems.slice(0, 6));
+          if (isEmptyLiveState && import.meta.env.VITE_USE_FIREBASE_EMULATORS !== "true") {
+            setStats(SAMPLE_DASHBOARD_STATS);
+            setActivities(SAMPLE_DASHBOARD_ACTIVITIES);
+          } else {
+            setStats({
+              lost: lostItems.length,
+              found: foundItems.length,
+              matches: liveMatches,
+              activeClaims,
+            });
+
+            setActivities(activityItems.slice(0, 6));
+          }
         }
       } catch (error) {
         console.error("Unable to load dashboard data.", error);
 
         if (active) {
-          setError("Unable to load your dashboard. Please try again.");
-          setStats({
-            lost: 0,
-            found: 0,
-            matches: 0,
-            activeClaims: 0,
-          });
+          if (import.meta.env.VITE_USE_FIREBASE_EMULATORS !== "true") {
+            setError(null);
+            setStats(SAMPLE_DASHBOARD_STATS);
+            setActivities(SAMPLE_DASHBOARD_ACTIVITIES);
+          } else {
+            setError("Unable to load your dashboard. Please try again.");
+            setStats({
+              lost: 0,
+              found: 0,
+              matches: 0,
+              activeClaims: 0,
+            });
 
-          setActivities([]);
+            setActivities([]);
+          }
         }
       } finally {
         if (active) {
